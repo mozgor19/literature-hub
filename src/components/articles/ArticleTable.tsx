@@ -4,7 +4,7 @@ import { useState } from "react"
 import Link from "next/link"
 import { useSession } from "next-auth/react"
 import { useQueryClient } from "@tanstack/react-query"
-import { ExternalLink, Copy, FolderPlus, Check, Trash2, AlertTriangle, Loader2, MessageSquare, GitBranch } from "lucide-react"
+import { ExternalLink, Copy, FolderPlus, Check, Trash2, AlertTriangle, Loader2, MessageSquare, GitBranch, ChevronUp, ChevronDown, ChevronsUpDown } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -28,6 +28,8 @@ interface Props {
   page: number
   limit: number
   onPageChange: (p: number) => void
+  sort: string
+  onSortChange: (sort: string) => void
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -46,7 +48,20 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
-export function ArticleTable({ articles, isLoading, total, page, limit, onPageChange }: Props) {
+function CitationBadge({ count }: { count: number | null }) {
+  if (count === null) return <span className="text-xs text-muted-foreground">—</span>
+  return <span className="text-xs tabular-nums">{count.toLocaleString("tr-TR")}</span>
+}
+
+export function ArticleTable({ articles, isLoading, total, page, limit, onPageChange, sort, onSortChange }: Props) {
+  function SortIcon({ col }: { col: string }) {
+    if (sort === `${col}_desc`) return <ChevronDown className="h-3 w-3 ml-0.5 inline" />
+    if (sort === `${col}_asc`) return <ChevronUp className="h-3 w-3 ml-0.5 inline" />
+    return <ChevronsUpDown className="h-3 w-3 ml-0.5 inline opacity-40" />
+  }
+  function toggleSort(col: string) {
+    onSortChange(sort === `${col}_desc` ? `${col}_asc` : `${col}_desc`)
+  }
   const { data: session } = useSession()
   const queryClient = useQueryClient()
   const [projectDialog, setProjectDialog] = useState<{ articleId: string; title: string } | null>(null)
@@ -148,6 +163,11 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
                 </div>
               )}
               <div className="flex items-center gap-1 pt-1">
+                {article.citation_count !== null && (
+                  <Badge variant="outline" className="text-xs px-1.5 h-6">
+                    {article.citation_count.toLocaleString("tr-TR")} atıf
+                  </Badge>
+                )}
                 {article.comment_count > 0 && (
                   <Badge variant="outline" className="text-xs px-1.5 h-6 gap-1">
                     <MessageSquare className="h-3 w-3" />{article.comment_count}
@@ -198,12 +218,17 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="w-[35%]">Başlık / Yazarlar</TableHead>
-              <TableHead className="w-[8%]">Yıl</TableHead>
-              <TableHead className="w-[14%]">Alan</TableHead>
-              <TableHead className="w-[20%]">Etiketler</TableHead>
-              <TableHead className="w-[10%]">Ekleyen</TableHead>
-              <TableHead className="w-[13%] text-right">İşlemler</TableHead>
+              <TableHead className="w-[33%]">Başlık / Yazarlar</TableHead>
+              <TableHead className="w-[7%] cursor-pointer select-none" onClick={() => toggleSort("year")}>
+                Yıl <SortIcon col="year" />
+              </TableHead>
+              <TableHead className="w-[13%]">Alan</TableHead>
+              <TableHead className="w-[18%]">Etiketler</TableHead>
+              <TableHead className="w-[8%] cursor-pointer select-none" onClick={() => toggleSort("citation_count")}>
+                Atıf <SortIcon col="citation_count" />
+              </TableHead>
+              <TableHead className="w-[9%]">Ekleyen</TableHead>
+              <TableHead className="w-[12%] text-right">İşlemler</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -247,6 +272,7 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
                       )}
                     </div>
                   </TableCell>
+                  <TableCell><CitationBadge count={article.citation_count ?? null} /></TableCell>
                   <TableCell>
                     <span className="text-xs text-muted-foreground">{addedBy?.name ?? addedBy?.email ?? "—"}</span>
                   </TableCell>

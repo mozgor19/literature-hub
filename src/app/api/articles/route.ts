@@ -17,6 +17,7 @@ export async function GET(request: Request) {
   const q = searchParams.get("q")?.trim()
   const mine = searchParams.get("mine") === "1"
   const readStatusFilter = searchParams.get("read_status") ?? "" // "reading" | "read" | "unread" | ""
+  const sort = searchParams.get("sort") ?? "added_at_desc"
   const page = Math.max(1, Number(searchParams.get("page") ?? 1))
   const limit = Math.min(100, Math.max(10, Number(searchParams.get("limit") ?? 25)))
   const offset = (page - 1) * limit
@@ -69,16 +70,27 @@ export async function GET(request: Request) {
     fieldIds = await collectDescendants(fieldId)
   }
 
+  const sortMap: Record<string, { column: string; ascending: boolean; nullsFirst?: boolean }> = {
+    added_at_desc:        { column: "added_at", ascending: false },
+    added_at_asc:         { column: "added_at", ascending: true },
+    citation_count_desc:  { column: "citation_count", ascending: false, nullsFirst: false },
+    citation_count_asc:   { column: "citation_count", ascending: true, nullsFirst: false },
+    year_desc:            { column: "year", ascending: false, nullsFirst: false },
+    year_asc:             { column: "year", ascending: true, nullsFirst: false },
+  }
+  const { column: sortCol, ascending: sortAsc, nullsFirst } = sortMap[sort] ?? sortMap["added_at_desc"]
+
   let query = supabase
     .from("articles")
     .select(
       `id, title, authors, year, source_url, notes, drive_web_link, drive_folder_path, field_id, added_at, added_by,
+      citation_count, citation_count_source, citation_count_updated_at,
       field:fields!field_id(id, name, parent_id),
       article_tags(tag_id, tags(id, name)),
       added_by_user:users!added_by(id, name, email)`,
       { count: "exact" }
     )
-    .order("added_at", { ascending: false })
+    .order(sortCol, { ascending: sortAsc, nullsFirst: nullsFirst ?? undefined })
     .range(offset, offset + limit - 1)
 
   if (fieldIds) query = query.in("field_id", fieldIds)

@@ -11,6 +11,7 @@ import Link from "next/link"
 import { formatDate } from "@/lib/utils"
 import { BibtexArticleButton } from "@/components/bibtex/BibtexArticleButton"
 import { ReadStatusButton } from "@/components/articles/ReadStatusButton"
+import { CitationRefreshButton } from "@/components/articles/CitationRefreshButton"
 import type { ReadStatus } from "@/types/database"
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -27,6 +28,7 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
     .select(`
       id, title, authors, year, abstract, source_url, notes, git_repo_url,
       drive_web_link, drive_folder_path, added_at,
+      citation_count, citation_count_source, citation_count_updated_at,
       field:fields!field_id(id, name, parent_id),
       article_tags(tags(id, name)),
       article_organizations(organizations!org_id(id, name)),
@@ -116,6 +118,13 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
             ))}
           </div>
         )}
+
+        <CitationRefreshButton
+          articleId={article.id}
+          citationCount={article.citation_count ?? null}
+          source={article.citation_count_source ?? null}
+          updatedAt={article.citation_count_updated_at ?? null}
+        />
 
         <div className="flex flex-wrap gap-2 pt-1 w-full">
           <Button asChild size="sm">

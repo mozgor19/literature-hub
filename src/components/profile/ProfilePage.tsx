@@ -109,6 +109,8 @@ export function ProfilePage() {
             page={page}
             limit={data?.limit ?? 25}
             onPageChange={setPage}
+            sort="added_at_desc"
+            onSortChange={() => undefined}
           />
         )}
       </div>

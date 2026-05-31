@@ -40,10 +40,11 @@ export function ArticleBrowser() {
   const yearMax = searchParams.get("year_max") ?? ""
   const q = searchParams.get("q") ?? ""
   const readStatus = searchParams.get("read_status") ?? ""
+  const sort = searchParams.get("sort") ?? "added_at_desc"
   const page = Math.max(1, Number(searchParams.get("page") ?? 1))
 
   const { data, isLoading } = useQuery<ArticlesResponse>({
-    queryKey: ["articles", { fieldId, tags, authors, orgs, yearMin, yearMax, q, readStatus, page }],
+    queryKey: ["articles", { fieldId, tags, authors, orgs, yearMin, yearMax, q, readStatus, sort, page }],
     queryFn: async () => {
       const params = new URLSearchParams()
       if (fieldId) params.set("field_id", fieldId)
@@ -54,6 +55,7 @@ export function ArticleBrowser() {
       if (yearMax) params.set("year_max", yearMax)
       if (q) params.set("q", q)
       if (readStatus) params.set("read_status", readStatus)
+      if (sort !== "added_at_desc") params.set("sort", sort)
       params.set("page", String(page))
       const res = await fetch(`/api/articles?${params}`)
       if (!res.ok) throw new Error("Makaleler yüklenemedi")
@@ -64,6 +66,14 @@ export function ArticleBrowser() {
   const handlePageChange = (newPage: number) => {
     const params = new URLSearchParams(searchParams.toString())
     params.set("page", String(newPage))
+    router.push(`${pathname}?${params.toString()}`)
+  }
+
+  const handleSortChange = (newSort: string) => {
+    const params = new URLSearchParams(searchParams.toString())
+    if (newSort === "added_at_desc") params.delete("sort")
+    else params.set("sort", newSort)
+    params.delete("page")
     router.push(`${pathname}?${params.toString()}`)
   }
 
@@ -152,6 +162,8 @@ export function ArticleBrowser() {
             page={page}
             limit={data?.limit ?? 25}
             onPageChange={handlePageChange}
+            sort={sort}
+            onSortChange={handleSortChange}
           />
         </div>
       </div>
