@@ -27,11 +27,47 @@ function cleanDoi(doi: string): string {
   return doi.trim().replace(/[.,;:)>\]]+$/, "")
 }
 
-async function fetchCitationCount(doi: string): Promise<{ count: number; source: string } | null> {
+function extractArxivId(url: string | null): string | null {
+  if (!url) return null
+  const value = url.trim()
+  const patterns = [
+    /arxiv\.org\/abs\/([a-z-]+(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?|\d{4}\.\d{4,5}(?:v\d+)?)/i,
+    /arxiv\.org\/pdf\/([a-z-]+(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?|\d{4}\.\d{4,5}(?:v\d+)?)(?:\.pdf)?/i,
+    /arXiv:\s*([a-z-]+(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?|\d{4}\.\d{4,5}(?:v\d+)?)/i,
+  ]
+
+  for (const pattern of patterns) {
+    const match = value.match(pattern)
+    if (match?.[1]) return match[1].replace(/v\d+$/i, "")
+  }
+
+  return null
+}
+
+function wordSimilarity(a: string, b: string): number {
+  const words = (text: string) => new Set(
+    text.toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((word) => word.length >= 4)
+  )
+  const aWords = words(a)
+  const bWords = words(b)
+  if (aWords.size === 0 || bWords.size === 0) return 0
+
+  let shared = 0
+  for (const word of aWords) {
+    if (bWords.has(word)) shared++
+  }
+
+  return (2 * shared) / (aWords.size + bWords.size)
+}
+
+async function fetchSemanticScholarCitation(
+  kind: "DOI" | "ARXIV",
+  value: string
+): Promise<{ count: number; source: string } | null> {
   try {
     const semanticScholarApiKey = process.env.SEMANTIC_SCHOLAR_API_KEY
     const ssRes = await fetch(
-      `https://api.semanticscholar.org/graph/v1/paper/${encodeURIComponent(`DOI:${doi}`)}?fields=citationCount`,
+      `https://api.semanticscholar.org/graph/v1/paper/${encodeURIComponent(`${kind}:${value}`)}?fields=citationCount`,
       {
         headers: semanticScholarApiKey
           ? { Accept: "application/json", "x-api-key": semanticScholarApiKey }
@@ -46,12 +82,16 @@ async function fetchCitationCount(doi: string): Promise<{ count: number; source:
       }
     }
   } catch {
-    // fall through to crossref
+    // fall through to the next source
   }
 
+  return null
+}
+
+async function fetchOpenAlexByFilter(filter: string): Promise<{ count: number; source: string } | null> {
   try {
     const params = new URLSearchParams({
-      filter: `doi:https://doi.org/${doi}`,
+      filter,
       "per-page": "1",
       select: "cited_by_count",
     })
@@ -70,9 +110,43 @@ async function fetchCitationCount(doi: string): Promise<{ count: number; source:
       }
     }
   } catch {
-    // fall through to crossref
+    // fall through to the next source
   }
 
+  return null
+}
+
+async function fetchOpenAlexByTitle(title: string | null): Promise<{ count: number; source: string } | null> {
+  if (!title || title.trim().length < 12) return null
+
+  try {
+    const params = new URLSearchParams({
+      search: title,
+      "per-page": "3",
+      select: "cited_by_count,title",
+    })
+    if (process.env.CROSSREF_CONTACT_EMAIL) {
+      params.set("mailto", process.env.CROSSREF_CONTACT_EMAIL)
+    }
+    const oaRes = await fetch(`https://api.openalex.org/works?${params}`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    })
+    if (oaRes.ok) {
+      const data = await oaRes.json() as { results?: Array<{ cited_by_count?: number; title?: string | null }> }
+      const match = (data.results ?? []).find((work) => work.title && wordSimilarity(title, work.title) >= 0.6)
+      if (typeof match?.cited_by_count === "number") {
+        return { count: match.cited_by_count, source: "openalex" }
+      }
+    }
+  } catch {
+    // fall through to the next source
+  }
+
+  return null
+}
+
+async function fetchCrossrefCitation(doi: string): Promise<{ count: number; source: string } | null> {
   try {
     const contact = process.env.CROSSREF_CONTACT_EMAIL ?? "noreply@example.com"
     const crRes = await fetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, {
@@ -87,7 +161,32 @@ async function fetchCitationCount(doi: string): Promise<{ count: number; source:
       }
     }
   } catch {
-    // both failed
+    // fall through to no result
+  }
+
+  return null
+}
+
+async function fetchCitationCount(input: {
+  doi: string | null
+  arxivId: string | null
+  title: string | null
+}): Promise<{ count: number; source: string } | null> {
+  if (input.doi) {
+    return (
+      await fetchSemanticScholarCitation("DOI", input.doi) ??
+      await fetchOpenAlexByFilter(`doi:https://doi.org/${input.doi}`) ??
+      await fetchCrossrefCitation(input.doi)
+    )
+  }
+
+  if (input.arxivId) {
+    return (
+      await fetchSemanticScholarCitation("ARXIV", input.arxivId) ??
+      await fetchOpenAlexByFilter(`locations.landing_page_url:https://arxiv.org/abs/${input.arxivId}`) ??
+      await fetchOpenAlexByFilter(`locations.landing_page_url:http://arxiv.org/abs/${input.arxivId}`) ??
+      await fetchOpenAlexByTitle(input.title)
+    )
   }
 
   return null
@@ -101,16 +200,23 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
   const { data: article } = await supabase
     .from("articles")
-    .select("source_url")
+    .select("source_url, title")
     .eq("id", id)
     .single()
 
   if (!article) return NextResponse.json({ error: "Makale bulunamadı" }, { status: 404 })
 
   const doi = extractDoi(article.source_url)
-  if (!doi) return NextResponse.json({ error: "DOI bulunamadı" }, { status: 422 })
+  const arxivId = extractArxivId(article.source_url)
+  if (!doi && !arxivId) {
+    return NextResponse.json({ error: "DOI veya arXiv ID bulunamadı" }, { status: 422 })
+  }
 
-  const result = await fetchCitationCount(doi)
+  const result = await fetchCitationCount({
+    doi,
+    arxivId,
+    title: article.title,
+  })
   if (!result) return NextResponse.json({ error: "Atıf sayısı alınamadı" }, { status: 502 })
 
   const { data: updated, error } = await supabase
