@@ -207,9 +207,6 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
               articleId={article.id}
               articleTitle={article.title}
               currentFieldId={article.field_id}
-              addedBy={article.added_by ?? ""}
-              currentUserId={session.user.id}
-              isAdmin={session.user.isAdmin ?? false}
             />
             </>
           )}

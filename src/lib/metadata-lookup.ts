@@ -10,12 +10,14 @@
  * every function returns null on failure.
  */
 
-export type LookupSource = "crossref" | "crossref-title" | "arxiv"
-export type LookupFieldSource = "crossref" | "crossref-title" | "arxiv"
+export type LookupSource = "crossref" | "crossref-title" | "arxiv" | "openalex" | "openalex-title"
+export type LookupFieldSource = "crossref" | "crossref-title" | "arxiv" | "openalex" | "openalex-title"
 
 export interface AuthorDetail {
   name: string
   orcid: string | null   // bare ID, e.g. "0000-0001-2345-6789"
+  openAlexId?: string | null
+  profileUrl?: string | null
 }
 
 export interface LookupResult {
@@ -73,6 +75,83 @@ function cleanDoi(raw: string): string {
   return raw.replace(/[.,;:)>\]]+$/, "").trim()
 }
 
+function normalizeName(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function cleanOrcid(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const cleaned = raw.replace(/^https?:\/\/orcid\.org\//i, "").trim()
+  return /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/i.test(cleaned) ? cleaned.toUpperCase() : null
+}
+
+function mergeAuthorDetails(primary: AuthorDetail[], fallback: AuthorDetail[]): AuthorDetail[] {
+  const merged = primary.map((detail) => ({ ...detail }))
+
+  for (const fallbackDetail of fallback) {
+    const normalized = normalizeName(fallbackDetail.name)
+    const existing = merged.find((detail) => normalizeName(detail.name) === normalized)
+
+    if (existing) {
+      existing.orcid = existing.orcid ?? fallbackDetail.orcid ?? null
+      existing.openAlexId = existing.openAlexId ?? fallbackDetail.openAlexId ?? null
+      existing.profileUrl = existing.profileUrl ?? fallbackDetail.profileUrl ?? null
+    } else {
+      merged.push(fallbackDetail)
+    }
+  }
+
+  return merged
+}
+
+function mergeLookup(primary: LookupResult | null, fallback: LookupResult | null): LookupResult | null {
+  if (!primary) return fallback
+  if (!fallback) return primary
+
+  const result: LookupResult = {
+    ...primary,
+    title: primary.title ?? fallback.title,
+    authors: primary.authors ?? fallback.authors,
+    year: primary.year ?? fallback.year,
+    abstract: primary.abstract ?? fallback.abstract,
+    tags: primary.tags.length > 0 ? primary.tags : fallback.tags,
+    sourceUrl: primary.sourceUrl ?? fallback.sourceUrl,
+    doi: primary.doi ?? fallback.doi,
+    journal: primary.journal ?? fallback.journal,
+    fieldSources: { ...primary.fieldSources },
+    authorDetails: mergeAuthorDetails(primary.authorDetails, fallback.authorDetails),
+  }
+
+  for (const [field, source] of Object.entries(fallback.fieldSources)) {
+    const key = field as keyof LookupResult["fieldSources"]
+    if (!result.fieldSources[key]) result.fieldSources[key] = source
+  }
+
+  return result
+}
+
+function abstractFromInvertedIndex(index: Record<string, number[]> | null | undefined): string | null {
+  if (!index) return null
+  const words: Array<[number, string]> = []
+  for (const [word, positions] of Object.entries(index)) {
+    for (const position of positions) {
+      words.push([position, word])
+    }
+  }
+  if (words.length === 0) return null
+  return words
+    .sort((a, b) => a[0] - b[0])
+    .map(([, word]) => word)
+    .join(" ")
+    .slice(0, 2000)
+}
+
 // ─── Crossref ─────────────────────────────────────────────────────────────────
 
 interface CrossrefAuthor {
@@ -102,10 +181,7 @@ function parseCrossref(msg: CrossrefMessage, source: LookupSource): LookupResult
   // Extract structured author details (name + ORCID where available)
   const authorDetails: AuthorDetail[] = (msg.author ?? []).map(a => {
     const name = a.name?.trim() ?? [a.given, a.family].filter(Boolean).join(" ").trim()
-    const orcidRaw = a.ORCID ?? null
-    const orcid = orcidRaw
-      ? orcidRaw.replace(/^https?:\/\/orcid\.org\//, "").trim()
-      : null
+    const orcid = cleanOrcid(a.ORCID)
     return { name, orcid }
   }).filter(ad => ad.name.length > 0)
 
@@ -196,6 +272,144 @@ export async function lookupByTitle(title: string): Promise<LookupResult | null>
       const candidateTitle = item.title?.[0] ?? ""
       if (similarity(title, candidateTitle) >= TITLE_SEARCH_THRESHOLD) {
         const result = parseCrossref(item, "crossref-title")
+        setCached(cacheKey, result)
+        return result
+      }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+// ─── OpenAlex ────────────────────────────────────────────────────────────────
+
+interface OpenAlexAuthor {
+  id?: string | null
+  display_name?: string | null
+  orcid?: string | null
+}
+
+interface OpenAlexAuthorship {
+  author?: OpenAlexAuthor | null
+}
+
+interface OpenAlexWork {
+  id?: string | null
+  doi?: string | null
+  title?: string | null
+  publication_year?: number | null
+  abstract_inverted_index?: Record<string, number[]> | null
+  authorships?: OpenAlexAuthorship[]
+  primary_location?: {
+    landing_page_url?: string | null
+    source?: { display_name?: string | null } | null
+  } | null
+  concepts?: Array<{ display_name?: string | null; score?: number | null }>
+}
+
+function parseOpenAlex(work: OpenAlexWork, source: Extract<LookupSource, "openalex" | "openalex-title">): LookupResult {
+  const authorDetails: AuthorDetail[] = (work.authorships ?? [])
+    .map((authorship) => {
+      const author = authorship.author
+      const name = author?.display_name?.trim() ?? ""
+      if (!name) return null
+      const openAlexId = author?.id?.replace(/^https?:\/\/openalex\.org\//i, "") ?? null
+      const orcid = cleanOrcid(author?.orcid)
+      return {
+        name,
+        orcid,
+        openAlexId,
+        profileUrl: orcid
+          ? `https://orcid.org/${orcid}`
+          : openAlexId
+            ? `https://openalex.org/${openAlexId}`
+            : null,
+      }
+    })
+    .filter(Boolean) as AuthorDetail[]
+
+  const authors = authorDetails.length > 0 ? authorDetails.map((detail) => detail.name).join(", ") : null
+  const tags = uniqueTags((work.concepts ?? [])
+    .filter((concept) => (concept.score ?? 0) >= 0.3)
+    .map((concept) => concept.display_name ?? "")
+    .slice(0, 8))
+  const doi = work.doi ? cleanDoi(work.doi.replace(/^https?:\/\/doi\.org\//i, "")) : null
+  const journal = work.primary_location?.source?.display_name?.trim() ?? null
+  const sourceUrl = work.primary_location?.landing_page_url?.trim() ?? (doi ? `https://doi.org/${doi}` : null)
+  const abstract = abstractFromInvertedIndex(work.abstract_inverted_index)
+
+  const fieldSources: LookupResult["fieldSources"] = {}
+  if (work.title) fieldSources.title = source
+  if (authors) fieldSources.authors = source
+  if (work.publication_year) fieldSources.year = source
+  if (abstract) fieldSources.abstract = source
+  if (tags.length > 0) fieldSources.tags = source
+  if (journal) fieldSources.journal = source
+
+  return {
+    title: work.title?.trim() ?? null,
+    authors,
+    year: work.publication_year ?? null,
+    abstract,
+    tags,
+    sourceUrl,
+    doi,
+    journal,
+    lookupSource: source,
+    fieldSources,
+    authorDetails,
+  }
+}
+
+async function fetchOpenAlexWorks(params: URLSearchParams): Promise<OpenAlexWork[]> {
+  const email = process.env.CROSSREF_CONTACT_EMAIL
+  if (email && !params.has("mailto")) params.set("mailto", email)
+  const res = await fetch(`https://api.openalex.org/works?${params}`, {
+    headers: { Accept: "application/json" },
+    signal: timeout8s(),
+  })
+  if (!res.ok) return []
+  const payload = await res.json() as { results?: OpenAlexWork[] }
+  return payload.results ?? []
+}
+
+export async function lookupOpenAlexByDoi(doi: string): Promise<LookupResult | null> {
+  const cacheKey = `openalex-doi:${doi}`
+  const cached = getCached(cacheKey)
+  if (cached) return cached
+
+  try {
+    const params = new URLSearchParams({
+      filter: `doi:https://doi.org/${doi}`,
+      "per-page": "1",
+      select: "id,doi,title,publication_year,abstract_inverted_index,authorships,primary_location,concepts",
+    })
+    const [work] = await fetchOpenAlexWorks(params)
+    if (!work) return null
+    const result = parseOpenAlex(work, "openalex")
+    setCached(cacheKey, result)
+    return result
+  } catch {
+    return null
+  }
+}
+
+export async function lookupOpenAlexByTitle(title: string): Promise<LookupResult | null> {
+  const cacheKey = `openalex-title:${title.toLowerCase().slice(0, 80)}`
+  const cached = getCached(cacheKey)
+  if (cached) return cached
+
+  try {
+    const params = new URLSearchParams({
+      search: title,
+      "per-page": "3",
+      select: "id,doi,title,publication_year,abstract_inverted_index,authorships,primary_location,concepts",
+    })
+    const works = await fetchOpenAlexWorks(params)
+    for (const work of works) {
+      if (work.title && similarity(title, work.title) >= TITLE_SEARCH_THRESHOLD) {
+        const result = parseOpenAlex(work, "openalex-title")
         setCached(cacheKey, result)
         return result
       }
@@ -297,20 +511,30 @@ export async function bestLookup(opts: {
 
   // Run DOI and arXiv lookups in parallel when both are available
   if (doi && arxivId) {
-    const [doiResult, arxivResult] = await Promise.all([
+    const [doiResult, openAlexResult, arxivResult] = await Promise.all([
       lookupByDoi(doi),
+      lookupOpenAlexByDoi(doi),
       lookupByArxivId(arxivId),
     ])
-    // Prefer DOI result (more authoritative metadata); fall back to arXiv
-    return doiResult ?? arxivResult
+    return mergeLookup(mergeLookup(doiResult, openAlexResult), arxivResult)
   }
 
-  if (doi) return await lookupByDoi(doi)
+  if (doi) {
+    const [doiResult, openAlexResult] = await Promise.all([
+      lookupByDoi(doi),
+      lookupOpenAlexByDoi(doi),
+    ])
+    return mergeLookup(doiResult, openAlexResult)
+  }
   if (arxivId) return await lookupByArxivId(arxivId)
 
   // Title search as last resort — only if we have a title guess
   if (titleHint && titleHint.length >= 12) {
-    return await lookupByTitle(titleHint)
+    const [titleResult, openAlexResult] = await Promise.all([
+      lookupByTitle(titleHint),
+      lookupOpenAlexByTitle(titleHint),
+    ])
+    return mergeLookup(titleResult, openAlexResult)
   }
 
   return null

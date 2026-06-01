@@ -11,17 +11,11 @@ interface Props {
   articleId: string
   articleTitle: string
   currentFieldId: string
-  addedBy: string
-  currentUserId: string
-  isAdmin: boolean
 }
 
-export function MoveArticleButton({ articleId, articleTitle, currentFieldId, addedBy, currentUserId, isAdmin }: Props) {
+export function MoveArticleButton({ articleId, articleTitle, currentFieldId }: Props) {
   const [open, setOpen] = useState(false)
   const router = useRouter()
-
-  const canMove = isAdmin || addedBy === currentUserId
-  if (!canMove) return null
 
   return (
     <>

@@ -3,7 +3,18 @@ import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
 import { uploadFileToDrive, createDriveFolder } from "@/lib/drive"
 import { enrichAuthors } from "@/lib/author-enrichment"
-import type { AuthorDetail } from "@/lib/metadata-lookup"
+import { bestLookup, type AuthorDetail } from "@/lib/metadata-lookup"
+
+function extractDoi(input: string | null): string | null {
+  if (!input) return null
+  const value = input.trim()
+  const prefixed = value.replace(/^(https?:\/\/(dx\.)?doi\.org\/|doi:)/i, "")
+  if (/^10\.\d{4,9}\/\S+/i.test(prefixed)) {
+    return prefixed.replace(/[.,;:)>\]]+$/, "")
+  }
+  const match = value.match(/10\.\d{4,9}\/[^\s"'<>]+/i)
+  return match ? match[0].replace(/[.,;:)>\]]+$/, "") : null
+}
 
 export async function GET(request: Request) {
   const session = await auth()
@@ -444,9 +455,19 @@ export async function POST(request: Request) {
 
   // Enrich authors with ORCID/external IDs from lookup metadata (best-effort)
   let authorWarnings: string[] = []
-  if (authorDetails.length > 0 && allAuthorIds.length > 0) {
+  let enrichmentAuthorDetails = authorDetails
+  if (enrichmentAuthorDetails.length === 0 && source_url) {
     try {
-      const enrichment = await enrichAuthors(allAuthorIds, authorDetails)
+      const lookup = await bestLookup({ doi: extractDoi(source_url), titleHint: title.trim() })
+      enrichmentAuthorDetails = lookup?.authorDetails ?? []
+    } catch (err) {
+      console.error("Author metadata lookup failed (non-fatal):", err)
+    }
+  }
+
+  if (enrichmentAuthorDetails.length > 0 && allAuthorIds.length > 0) {
+    try {
+      const enrichment = await enrichAuthors(allAuthorIds, enrichmentAuthorDetails)
       authorWarnings = enrichment.unverifiedNames
     } catch (err) {
       console.error("Author enrichment failed (non-fatal):", err)

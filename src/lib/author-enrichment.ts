@@ -17,6 +17,56 @@ export interface EnrichmentResult {
   unverifiedNames: string[]  // names for which no external profile was found
 }
 
+function normalizeAuthorName(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function tokenSimilarity(a: string, b: string): number {
+  const tokens = (name: string) => new Set(normalizeAuthorName(name).split(" ").filter(Boolean))
+  const aTokens = tokens(a)
+  const bTokens = tokens(b)
+  if (aTokens.size === 0 || bTokens.size === 0) return 0
+
+  let shared = 0
+  for (const token of aTokens) {
+    if (bTokens.has(token)) shared++
+  }
+
+  return (2 * shared) / (aTokens.size + bTokens.size)
+}
+
+function findMatchingDetail(authorName: string, details: AuthorDetail[]): AuthorDetail | null {
+  const normalized = normalizeAuthorName(authorName)
+  const exact = details.find((detail) => normalizeAuthorName(detail.name) === normalized)
+  if (exact) return exact
+
+  let best: { detail: AuthorDetail; score: number } | null = null
+  for (const detail of details) {
+    const score = tokenSimilarity(authorName, detail.name)
+    if (!best || score > best.score) best = { detail, score }
+  }
+
+  return best && best.score >= 0.8 ? best.detail : null
+}
+
+function cleanOrcid(orcid: string | null | undefined): string | null {
+  if (!orcid) return null
+  const cleaned = orcid.replace(/^https?:\/\/orcid\.org\//i, "").trim()
+  return /^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/i.test(cleaned) ? cleaned.toUpperCase() : null
+}
+
+function cleanOpenAlexId(openAlexId: string | null | undefined): string | null {
+  if (!openAlexId) return null
+  const cleaned = openAlexId.replace(/^https?:\/\/openalex\.org\//i, "").trim()
+  return /^A\d+$/.test(cleaned) ? cleaned : null
+}
+
 /**
  * Match upserted authors by name against the lookup's authorDetails,
  * then write ORCID (and optional OpenAlex) IDs to the authors table.
@@ -46,13 +96,11 @@ export async function enrichAuthors(
     // Already enriched — count but skip update
     if (author.external_id) { enrichedCount++; continue }
 
-    // Case-insensitive name match
-    const detail = authorDetails.find(
-      (d) => d.name.toLowerCase() === author.name.toLowerCase()
-    )
+    const detail = findMatchingDetail(author.name, authorDetails)
+    const orcid = cleanOrcid(detail?.orcid)
+    const openAlexId = cleanOpenAlexId(detail?.openAlexId)
 
-    if (detail?.orcid) {
-      const orcid = detail.orcid.replace(/^https?:\/\/orcid\.org\//, "").trim()
+    if (orcid) {
       await supabase
         .from("authors")
         .update({
@@ -62,6 +110,17 @@ export async function enrichAuthors(
         })
         .eq("id", author.id)
         .is("external_id", null)   // don't overwrite if another request raced ahead
+      enrichedCount++
+    } else if (openAlexId) {
+      await supabase
+        .from("authors")
+        .update({
+          external_id: openAlexId,
+          external_source: "openalex",
+          profile_url: detail?.profileUrl ?? `https://openalex.org/${openAlexId}`,
+        })
+        .eq("id", author.id)
+        .is("external_id", null)
       enrichedCount++
     } else {
       unverifiedNames.push(author.name)

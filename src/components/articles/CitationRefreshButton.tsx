@@ -44,7 +44,14 @@ export function CitationRefreshButton({ articleId, citationCount, source, update
     }
   }
 
-  const sourceLabel = src === "semanticscholar" ? "Semantic Scholar" : src === "crossref" ? "Crossref" : src ?? ""
+  const sourceLabel =
+    src === "semanticscholar"
+      ? "Semantic Scholar"
+      : src === "openalex"
+        ? "OpenAlex"
+        : src === "crossref"
+          ? "Crossref"
+          : src ?? ""
   const tooltipText = updatedAt
     ? `${sourceLabel} · ${new Date(updatedAt).toLocaleDateString("tr-TR")}`
     : "Atıf verisi yok"

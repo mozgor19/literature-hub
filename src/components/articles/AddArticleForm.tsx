@@ -39,7 +39,7 @@ interface SelectedTag {
   name: string
 }
 
-type MetadataFieldSource = "embedded" | "heuristic" | "crossref" | "crossref-title" | "arxiv"
+type MetadataFieldSource = "embedded" | "heuristic" | "crossref" | "crossref-title" | "arxiv" | "openalex" | "openalex-title"
 
 interface HeuristicResponse {
   title: string | null
@@ -66,8 +66,8 @@ interface LookupResponse {
   sourceUrl: string | null
   doi: string | null
   journal: string | null
-  lookupSource: "crossref" | "crossref-title" | "arxiv"
-  fieldSources: Partial<Record<string, "crossref" | "crossref-title" | "arxiv">>
+  lookupSource: "crossref" | "crossref-title" | "arxiv" | "openalex" | "openalex-title"
+  fieldSources: Partial<Record<string, "crossref" | "crossref-title" | "arxiv" | "openalex" | "openalex-title">>
   authorDetails?: AuthorDetail[]
 }
 
@@ -80,6 +80,8 @@ function SourceBadge({ source }: { source: MetadataFieldSource | undefined }) {
     crossref:       { label: "Crossref", cls: "bg-blue-100 text-blue-700" },
     "crossref-title": { label: "Crossref", cls: "bg-blue-100 text-blue-700" },
     arxiv:          { label: "arXiv",    cls: "bg-green-100 text-green-700" },
+    openalex:       { label: "OpenAlex", cls: "bg-emerald-100 text-emerald-700" },
+    "openalex-title": { label: "OpenAlex", cls: "bg-emerald-100 text-emerald-700" },
   }
   const { label, cls } = cfg[source]
   return <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ml-1.5 ${cls}`}>{label}</span>
@@ -146,7 +148,7 @@ export function AddArticleForm() {
   const [newFieldParentId, setNewFieldParentId] = useState<string | null>(null)
   const [creatingField, setCreatingField] = useState(false)
 
-  const { data: fields = [], refetch: refetchFields } = useQuery<FieldWithChildren[]>({
+  const { data: fields = [] } = useQuery<FieldWithChildren[]>({
     queryKey: ["fields"],
     queryFn: () => fetch("/api/fields").then((r) => r.json()),
   })
@@ -221,7 +223,11 @@ export function AddArticleForm() {
         data.sourceUrl ?? undefined
       )
 
-      const src = data.lookupSource === "arxiv" ? "arXiv" : "Crossref"
+      const src = data.lookupSource === "arxiv"
+        ? "arXiv"
+        : data.lookupSource.startsWith("openalex")
+          ? "OpenAlex"
+          : "Crossref"
       const filled = [
         data.title && "başlık", data.authors && "yazarlar",
         data.year && "yıl", data.abstract && "özet",
