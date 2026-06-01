@@ -26,8 +26,30 @@ function timeAgo(dateStr: string): string {
 function notificationText(n: NotificationWithDetails): string {
   const actor = (n.actor as { name: string | null; email: string } | null)
   const name = actor?.name ?? actor?.email ?? "Biri"
+
   if (n.type === "reply_to_comment") return `${name} yorumunuza yanıt verdi`
-  return `${name} makalenize yorum yaptı`
+  if (n.type === "comment_on_article") return `${name} makalenize yorum yaptı`
+
+  if (n.type === "new_article") {
+    const article = n.article as { title: string } | null
+    const t = article?.title ?? "yeni bir makale"
+    return `${name} yeni makale ekledi: "${t.length > 55 ? t.slice(0, 55) + "…" : t}"`
+  }
+  if (n.type === "field_renamed") return `${name} bir alanı yeniden adlandırdı`
+  if (n.type === "article_moved") {
+    const article = n.article as { title: string } | null
+    return `${name} bir makaleyi taşıdı${article?.title ? `: "${article.title.slice(0, 40)}…"` : ""}`
+  }
+
+  const pa = n.pending_action as { action_type: string; new_name: string | null; field: { name: string } | null } | null | undefined
+  const fieldName = pa?.field?.name ?? "bir alan"
+  if (n.type === "field_action_approval_request") {
+    const actionLabel = pa?.action_type === "rename" ? `"${pa.new_name}" olarak yeniden adlandırma` : "taşıma ve silme"
+    return `${name}, "${fieldName}" alanı için ${actionLabel} işlemi için onayınızı istiyor`
+  }
+  if (n.type === "field_action_approved") return `"${fieldName}" alan işlemi tamamlandı`
+  if (n.type === "field_action_rejected") return `"${fieldName}" alan işlemi reddedildi`
+  return `${name} bir bildirim gönderdi`
 }
 
 export function NotificationBell() {
@@ -71,6 +93,10 @@ export function NotificationBell() {
 
   const handleClick = (n: NotificationWithDetails) => {
     setOpen(false)
+    if (n.type.startsWith("field_action_") || n.type === "field_renamed") {
+      router.push("/fields")
+      return
+    }
     const article = n.article as { id: string } | null
     if (!article?.id) return
     const hash = n.comment_id ? `#comment-${n.comment_id}` : ""

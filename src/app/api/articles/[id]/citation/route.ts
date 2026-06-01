@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
+import { isAdmin } from "@/lib/permissions"
 
 function extractDoi(url: string | null): string | null {
   if (!url) return null
@@ -54,11 +55,14 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
   const { data: article } = await supabase
     .from("articles")
-    .select("source_url")
+    .select("source_url, added_by")
     .eq("id", id)
     .single()
 
   if (!article) return NextResponse.json({ error: "Makale bulunamadı" }, { status: 404 })
+
+  const canRefresh = isAdmin(session.user.email) || article.added_by === session.user.id
+  if (!canRefresh) return NextResponse.json({ error: "Yalnızca makaleyi ekleyen kişi veya admin atıf sayısını yenileyebilir" }, { status: 403 })
 
   const doi = extractDoi(article.source_url)
   if (!doi) return NextResponse.json({ error: "DOI bulunamadı" }, { status: 422 })

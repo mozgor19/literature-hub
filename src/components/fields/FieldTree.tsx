@@ -1,12 +1,11 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useSession } from "next-auth/react"
 import { toast } from "sonner"
 import {
   FolderOpen, FolderClosed, Plus, Loader2,
-  ChevronDown, ChevronRight, Trash2,
+  ChevronDown, ChevronRight, Trash2, Pencil, Check, X, ArrowUpFromLine,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -17,33 +16,59 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip } from "@/components/ui/tooltip"
 import type { FieldWithChildren } from "@/types/database"
+import { MoveUpDeleteDialog } from "./MoveUpDeleteDialog"
+import { PendingFieldActionsPanel } from "./PendingFieldActionsPanel"
+import { FieldPathInput } from "./FieldPathInput"
 
 // ── Recursive field node ──────────────────────────────────────────────────────
 
 function FieldNode({
   field,
   depth,
-  currentUserId,
-  isAdminUser,
   expanded,
   toggleExpand,
   onCreateChild,
   onDelete,
+  onRename,
+  onMoveUpDelete,
   deletingId,
+  renamingId,
 }: {
   field: FieldWithChildren
   depth: number
-  currentUserId: string | undefined
-  isAdminUser: boolean
   expanded: Set<string>
   toggleExpand: (id: string) => void
   onCreateChild: (parentId: string) => void
   onDelete: (id: string, name: string) => void
+  onRename: (id: string, newName: string) => Promise<void>
+  onMoveUpDelete: (id: string, name: string) => void
   deletingId: string | null
+  renamingId: string | null
 }) {
   const isExpanded = expanded.has(field.id)
   const hasChildren = field.children.length > 0
-  const canDelete = isAdminUser || field.created_by === currentUserId
+
+  const [editing, setEditing] = useState(false)
+  const [editValue, setEditValue] = useState(field.name)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const startEdit = () => {
+    setEditValue(field.name)
+    setEditing(true)
+    setTimeout(() => inputRef.current?.focus(), 0)
+  }
+
+  const cancelEdit = () => {
+    setEditing(false)
+    setEditValue(field.name)
+  }
+
+  const confirmEdit = async () => {
+    const trimmed = editValue.trim()
+    if (!trimmed || trimmed === field.name) { cancelEdit(); return }
+    await onRename(field.id, trimmed)
+    setEditing(false)
+  }
 
   return (
     <div>
@@ -55,7 +80,7 @@ function FieldNode({
         <button
           type="button"
           className="flex items-center gap-2 flex-1 text-left min-w-0"
-          onClick={() => hasChildren && toggleExpand(field.id)}
+          onClick={() => !editing && hasChildren && toggleExpand(field.id)}
         >
           {hasChildren ? (
             isExpanded
@@ -67,46 +92,105 @@ function FieldNode({
           {hasChildren
             ? <FolderOpen className="h-4 w-4 text-primary shrink-0" />
             : <FolderClosed className="h-4 w-4 text-muted-foreground shrink-0" />}
-          <span className={`text-sm truncate ${depth === 0 ? "font-medium" : ""}`}>
-            {field.name}
-          </span>
-          {field.children.length > 0 && (
+
+          {editing ? (
+            <Input
+              ref={inputRef}
+              value={editValue}
+              onChange={(e) => setEditValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") { e.preventDefault(); confirmEdit() }
+                if (e.key === "Escape") cancelEdit()
+              }}
+              onClick={(e) => e.stopPropagation()}
+              className="h-7 text-sm py-0 px-2"
+            />
+          ) : (
+            <span className={`text-sm truncate ${depth === 0 ? "font-medium" : ""}`}>
+              {field.name}
+            </span>
+          )}
+
+          {!editing && field.children.length > 0 && (
             <span className="text-xs text-muted-foreground ml-1 hidden sm:inline">
               ({field.children.length})
             </span>
           )}
         </button>
 
-        {field.drive_folder_id && (
+        {field.drive_folder_id && !editing && (
           <span className="text-xs text-muted-foreground hidden lg:inline shrink-0">Drive ✓</span>
         )}
 
-        <Tooltip content="Bu alanın altına yeni bir alt alan ekle">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="gap-1 text-xs h-7 shrink-0"
-            onClick={() => onCreateChild(field.id)}
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Alt Alan</span>
-          </Button>
-        </Tooltip>
+        {editing ? (
+          <>
+            <Tooltip content="Kaydet">
+              <Button
+                variant="ghost" size="icon" className="h-7 w-7 text-green-600"
+                disabled={renamingId === field.id}
+                onClick={confirmEdit}
+              >
+                {renamingId === field.id
+                  ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  : <Check className="h-3.5 w-3.5" />}
+              </Button>
+            </Tooltip>
+            <Tooltip content="Vazgeç">
+              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={cancelEdit}>
+                <X className="h-3.5 w-3.5" />
+              </Button>
+            </Tooltip>
+          </>
+        ) : (
+          <>
+            {/* Rename — herkes yapabilir */}
+            <Tooltip content="Alanı yeniden adlandır">
+              <Button
+                variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0"
+                onClick={startEdit}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </Button>
+            </Tooltip>
 
-        {canDelete && field.children.length === 0 && (
-          <Tooltip content="Alanı ve Drive klasörünü sil">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 text-muted-foreground hover:text-destructive shrink-0"
-              disabled={deletingId === field.id}
-              onClick={() => onDelete(field.id, field.name)}
-            >
-              {deletingId === field.id
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                : <Trash2 className="h-3.5 w-3.5" />}
-            </Button>
-          </Tooltip>
+            <Tooltip content="Bu alanın altına yeni bir alt alan ekle">
+              <Button
+                variant="ghost" size="sm" className="gap-1 text-xs h-7 shrink-0"
+                onClick={() => onCreateChild(field.id)}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Alt Alan</span>
+              </Button>
+            </Tooltip>
+
+            {/* Sil (boş alan) — herkes yapabilir */}
+            {field.children.length === 0 && (
+              <Tooltip content="Alanı ve Drive klasörünü sil">
+                <Button
+                  variant="ghost" size="icon"
+                  className="h-7 w-7 text-muted-foreground hover:text-destructive shrink-0"
+                  disabled={deletingId === field.id}
+                  onClick={() => onDelete(field.id, field.name)}
+                >
+                  {deletingId === field.id
+                    ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    : <Trash2 className="h-3.5 w-3.5" />}
+                </Button>
+              </Tooltip>
+            )}
+            {/* Taşı-ve-sil (içerikli alt alan) — herkes yapabilir */}
+            {field.parent_id && (
+              <Tooltip content="İçeriği üst alana taşı ve bu alanı sil">
+                <Button
+                  variant="ghost" size="icon"
+                  className="h-7 w-7 text-muted-foreground hover:text-amber-600 shrink-0"
+                  onClick={() => onMoveUpDelete(field.id, field.name)}
+                >
+                  <ArrowUpFromLine className="h-3.5 w-3.5" />
+                </Button>
+              </Tooltip>
+            )}
+          </>
         )}
       </div>
 
@@ -118,13 +202,14 @@ function FieldNode({
               key={child.id}
               field={child}
               depth={depth + 1}
-              currentUserId={currentUserId}
-              isAdminUser={isAdminUser}
               expanded={expanded}
               toggleExpand={toggleExpand}
               onCreateChild={onCreateChild}
               onDelete={onDelete}
+              onRename={onRename}
+              onMoveUpDelete={onMoveUpDelete}
               deletingId={deletingId}
+              renamingId={renamingId}
             />
           ))}
         </div>
@@ -137,9 +222,6 @@ function FieldNode({
 
 export function FieldTree() {
   const queryClient = useQueryClient()
-  const { data: session } = useSession()
-  const isAdminUser = session?.user?.isAdmin ?? false
-  const currentUserId = session?.user?.id
 
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const [showDialog, setShowDialog] = useState(false)
@@ -147,6 +229,8 @@ export function FieldTree() {
   const [newFieldParentId, setNewFieldParentId] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [moveUpDeleteTarget, setMoveUpDeleteTarget] = useState<{ id: string; name: string } | null>(null)
 
   const { data: fields = [], isLoading } = useQuery<FieldWithChildren[]>({
     queryKey: ["fields"],
@@ -156,11 +240,8 @@ export function FieldTree() {
   const toggleExpand = (id: string) => {
     setExpanded((prev) => {
       const next = new Set(prev)
-      if (next.has(id)) {
-        next.delete(id)
-      } else {
-        next.add(id)
-      }
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
       return next
     })
   }
@@ -171,7 +252,6 @@ export function FieldTree() {
     setShowDialog(true)
   }
 
-  // Helper: find a field by ID anywhere in the tree
   function findField(nodes: FieldWithChildren[], id: string): FieldWithChildren | undefined {
     for (const n of nodes) {
       if (n.id === id) return n
@@ -193,6 +273,7 @@ export function FieldTree() {
       const data = await res.json() as { error?: string; name?: string }
       if (!res.ok) throw new Error(data.error)
       await queryClient.invalidateQueries({ queryKey: ["fields"] })
+      await queryClient.invalidateQueries({ queryKey: ["activity-log"] })
       if (newFieldParentId) setExpanded((prev) => new Set([...prev, newFieldParentId!]))
       setShowDialog(false)
       toast.success(`"${data.name}" oluşturuldu`)
@@ -213,10 +294,35 @@ export function FieldTree() {
       if (data.warning) toast.warning(data.warning)
       else toast.success(`"${name}" silindi`)
       await queryClient.invalidateQueries({ queryKey: ["fields"] })
+      await queryClient.invalidateQueries({ queryKey: ["activity-log"] })
     } catch {
       toast.error("Bir hata oluştu")
     } finally {
       setDeletingId(null)
+    }
+  }
+
+  const handleRename = async (id: string, newName: string) => {
+    setRenamingId(id)
+    try {
+      const res = await fetch(`/api/fields/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newName }),
+      })
+      const data = await res.json() as { error?: string; name?: string }
+      if (!res.ok) { toast.error(data.error ?? "Yeniden adlandırılamadı"); return }
+      // Rename updates drive_folder_path on articles — invalidate articles too
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["fields"] }),
+        queryClient.invalidateQueries({ queryKey: ["articles"] }),
+        queryClient.invalidateQueries({ queryKey: ["activity-log"] }),
+      ])
+      toast.success(`"${data.name}" olarak yeniden adlandırıldı`)
+    } catch {
+      toast.error("Bir hata oluştu")
+    } finally {
+      setRenamingId(null)
     }
   }
 
@@ -230,7 +336,6 @@ export function FieldTree() {
     )
   }
 
-  // Parent field name for dialog
   const parentLabel = newFieldParentId
     ? (findField(fields, newFieldParentId)?.name ?? "")
     : null
@@ -255,13 +360,14 @@ export function FieldTree() {
                 key={field.id}
                 field={field}
                 depth={0}
-                currentUserId={currentUserId}
-                isAdminUser={isAdminUser}
                 expanded={expanded}
                 toggleExpand={toggleExpand}
                 onCreateChild={openCreateDialog}
                 onDelete={handleDelete}
+                onRename={handleRename}
+                onMoveUpDelete={(id, name) => setMoveUpDeleteTarget({ id, name })}
                 deletingId={deletingId}
+                renamingId={renamingId}
               />
             ))}
           </div>
@@ -272,6 +378,18 @@ export function FieldTree() {
           Yeni Ana Alan Oluştur
         </Button>
       </div>
+
+      <PendingFieldActionsPanel />
+
+      {moveUpDeleteTarget && (
+        <MoveUpDeleteDialog
+          fieldId={moveUpDeleteTarget.id}
+          fieldName={moveUpDeleteTarget.name}
+          open={!!moveUpDeleteTarget}
+          onOpenChange={(o) => !o && setMoveUpDeleteTarget(null)}
+          onSuccess={() => queryClient.invalidateQueries({ queryKey: ["fields"] })}
+        />
+      )}
 
       <Dialog open={showDialog} onOpenChange={setShowDialog}>
         <DialogContent className="sm:max-w-sm">
@@ -285,15 +403,18 @@ export function FieldTree() {
               Üst alan: <span className="font-medium text-foreground">{parentLabel}</span>
             </p>
           )}
-          <Input
+          <FieldPathInput
             value={newFieldName}
-            onChange={(e) => setNewFieldName(e.target.value)}
-            placeholder="Alan adı..."
-            onKeyDown={(e) => e.key === "Enter" && handleCreate()}
-            autoFocus
+            onChange={setNewFieldName}
+            fields={fields}
+            parentId={newFieldParentId}
+            placeholder="Alan adı veya Alan/Alt/Alt-Alt..."
+            onSubmit={handleCreate}
           />
           <p className="text-xs text-muted-foreground">
-            Google Drive&apos;da otomatik olarak bir klasör oluşturulacak.
+            <span className="font-medium">/</span> ile ayrılmış yol girebilirsiniz: <span className="font-mono">Finans/Borsa/BIST</span>. Her seviye ayrı ayrı oluşturulur; zaten var olanlar yeniden kullanılır.
+            Tab ile mevcut alanlar arasında tamamlama yapabilirsiniz.
+            Google Drive&apos;da otomatik olarak klasörler oluşturulacak.
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowDialog(false)}>İptal</Button>

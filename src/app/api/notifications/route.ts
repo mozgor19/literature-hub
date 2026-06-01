@@ -10,9 +10,13 @@ export async function GET() {
   const { data, error } = await supabase
     .from("notifications")
     .select(`
-      id, type, is_read, created_at, comment_id,
+      id, type, is_read, created_at, comment_id, pending_action_id,
       article:articles!article_id(id, title),
-      actor:users!actor_id(id, name, email, image)
+      actor:users!actor_id(id, name, email, image),
+      pending_action:pending_field_actions!pending_action_id(
+        id, action_type, new_name,
+        field:fields!field_id(name)
+      )
     `)
     .eq("user_id", session.user.id)
     .order("created_at", { ascending: false })

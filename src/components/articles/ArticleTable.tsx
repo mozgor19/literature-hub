@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
 import { useSession } from "next-auth/react"
 import { useQueryClient } from "@tanstack/react-query"
@@ -19,7 +20,8 @@ import { AddToProjectDialog } from "@/components/projects/AddToProjectDialog"
 import { ReadStatusButton } from "@/components/articles/ReadStatusButton"
 import { formatYear, truncate } from "@/lib/utils"
 import { Tooltip } from "@/components/ui/tooltip"
-import type { ArticleWithRelations } from "@/types/database"
+import type { ArticleWithRelations, FieldWithChildren } from "@/types/database"
+import { buildFieldPath } from "@/lib/fields"
 
 interface Props {
   articles: ArticleWithRelations[]
@@ -54,6 +56,10 @@ function CitationBadge({ count }: { count: number | null }) {
 }
 
 export function ArticleTable({ articles, isLoading, total, page, limit, onPageChange, sort, onSortChange }: Props) {
+  const { data: allFields = [] } = useQuery<FieldWithChildren[]>({
+    queryKey: ["fields"],
+    queryFn: () => fetch("/api/fields").then((r) => r.json()),
+  })
   function SortIcon({ col }: { col: string }) {
     if (sort === `${col}_desc`) return <ChevronDown className="h-3 w-3 ml-0.5 inline" />
     if (sort === `${col}_asc`) return <ChevronUp className="h-3 w-3 ml-0.5 inline" />
@@ -78,7 +84,7 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
       const res = await fetch(`/api/articles/${deleteDialog.articleId}`, { method: "DELETE" })
       const raw = await res.text()
       const data = raw
-        ? JSON.parse(raw) as { error?: string; driveDeleted?: boolean; warning?: string }
+        ? JSON.parse(raw) as { error?: string; driveDeleted?: boolean; warning?: string; deletedSubfieldName?: string | null }
         : null
 
       if (!res.ok) {
@@ -87,10 +93,15 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
 
       await queryClient.invalidateQueries({ queryKey: ["articles"] })
       await queryClient.invalidateQueries({ queryKey: ["project"] })
+      await queryClient.invalidateQueries({ queryKey: ["fields"] })
+      await queryClient.invalidateQueries({ queryKey: ["activity-log"] })
       if (data?.driveDeleted === false) {
         toast.warning(data.warning ?? "Makale kaydı silindi, ancak Drive dosyası silinemedi")
       } else {
         toast.success("Makale ve Drive üzerindeki PDF silindi")
+      }
+      if (data?.deletedSubfieldName) {
+        toast.info(`Boşalan "${data.deletedSubfieldName}" alt alanı da otomatik silindi`)
       }
       setDeleteDialog(null)
     } catch (err) {
@@ -132,8 +143,8 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
       {/* ── Mobile card list (< md) ── */}
       <div className="md:hidden space-y-2">
         {articles.map((article) => {
-          const field = article.field as { name: string; parent?: { name: string } | null } | null
-          const fieldPath = field ? (field.parent ? `${field.parent.name} / ${field.name}` : field.name) : "—"
+          const field = article.field as { id: string; name: string } | null
+          const fieldPath = field ? (buildFieldPath(field.id, allFields) || field.name) : "—"
           const canDeleteArticle = session?.user?.isAdmin || article.added_by === session?.user?.id
           return (
             <div key={article.id} className="rounded-lg border bg-card p-3 space-y-2">
@@ -233,12 +244,8 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
           </TableHeader>
           <TableBody>
             {articles.map((article) => {
-              const field = article.field as { name: string; parent?: { name: string } | null } | null
-              const fieldPath = field
-                ? field.parent
-                  ? `${field.parent.name} / ${field.name}`
-                  : field.name
-                : "—"
+              const field = article.field as { id: string; name: string } | null
+              const fieldPath = field ? (buildFieldPath(field.id, allFields) || field.name) : "—"
               const addedBy = article.added_by_user as { name: string | null; email: string } | null
               const canDeleteArticle =
                 session?.user?.isAdmin || article.added_by === session?.user?.id

@@ -9,9 +9,12 @@ import { CommentSection } from "@/components/comments/CommentSection"
 import { ArrowLeft, ExternalLink, Calendar, User, FolderOpen, GitBranch, Building2 } from "lucide-react"
 import Link from "next/link"
 import { formatDate } from "@/lib/utils"
+import { buildFieldPathFlat } from "@/lib/fields"
 import { BibtexArticleButton } from "@/components/bibtex/BibtexArticleButton"
 import { ReadStatusButton } from "@/components/articles/ReadStatusButton"
 import { CitationRefreshButton } from "@/components/articles/CitationRefreshButton"
+import { MoveArticleButton } from "@/components/articles/MoveArticleButton"
+import { EditArticleButton } from "@/components/articles/EditArticleButton"
 import type { ReadStatus } from "@/types/database"
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
@@ -27,12 +30,13 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
     .from("articles")
     .select(`
       id, title, authors, year, abstract, source_url, notes, git_repo_url,
-      drive_web_link, drive_folder_path, added_at,
+      drive_web_link, drive_folder_path, added_at, added_by, field_id,
       citation_count, citation_count_source, citation_count_updated_at,
       field:fields!field_id(id, name, parent_id),
       article_tags(tags(id, name)),
       article_organizations(organizations!org_id(id, name)),
-      added_by_user:users!added_by(id, name, email)
+      added_by_user:users!added_by(id, name, email),
+      article_authors(position, author:authors!author_id(id, name, profile_url))
     `)
     .eq("id", id)
     .single()
@@ -53,16 +57,16 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
       .single()
     myReadStatus = (rs?.status as ReadStatus) ?? "unread"
   }
-  const field = article.field as { name: string; parent_id: string | null } | null
+  const field = article.field as { id: string; name: string; parent_id: string | null } | null
   const addedBy = article.added_by_user as { name: string | null; email: string } | null
+  // Structured authors with optional ORCID profile links
+  const structuredAuthors = ((article.article_authors ?? []) as Array<{ position: number; author: { id: string; name: string; profile_url: string | null } | null }>)
+    .sort((a, b) => a.position - b.position)
+    .map(aa => aa.author)
+    .filter(Boolean) as Array<{ id: string; name: string; profile_url: string | null }>
 
-  // Resolve parent field name
-  let parentFieldName: string | null = null
-  if (field?.parent_id) {
-    const { data: pf } = await supabase.from("fields").select("name").eq("id", field.parent_id).single()
-    parentFieldName = pf?.name ?? null
-  }
-  const fieldPath = parentFieldName ? `${parentFieldName} / ${field?.name}` : field?.name ?? "—"
+  const { data: allFields } = await supabase.from("fields").select("id, name, parent_id")
+  const fieldPath = field ? buildFieldPathFlat(field.id, allFields ?? []) : "—"
 
   return (
     <div className="max-w-3xl mx-auto space-y-8">
@@ -77,7 +81,30 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
       {/* Header */}
       <div className="space-y-3">
         <h1 className="text-2xl font-bold leading-snug">{article.title}</h1>
-        <p className="text-muted-foreground">{article.authors}</p>
+        {structuredAuthors.length > 0 ? (
+          <p className="text-muted-foreground flex flex-wrap gap-x-1">
+            {structuredAuthors.map((a, i) => (
+              <span key={a.id} className="inline-flex items-center gap-0.5">
+                {a.profile_url ? (
+                  <a
+                    href={a.profile_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="hover:underline hover:text-foreground transition-colors"
+                    title={`ORCID profili: ${a.name}`}
+                  >
+                    {a.name}
+                  </a>
+                ) : (
+                  <span>{a.name}</span>
+                )}
+                {i < structuredAuthors.length - 1 && <span>,</span>}
+              </span>
+            ))}
+          </p>
+        ) : (
+          <p className="text-muted-foreground">{article.authors}</p>
+        )}
 
         <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
           {article.year && (
@@ -159,7 +186,32 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
             }}
           />
           {session?.user && (
+            <>
             <ReadStatusButton articleId={article.id} initialStatus={myReadStatus} />
+            <EditArticleButton
+              article={{
+                id: article.id,
+                title: article.title,
+                authors: article.authors,
+                year: article.year,
+                abstract: article.abstract,
+                source_url: article.source_url,
+                notes: article.notes,
+                git_repo_url: article.git_repo_url,
+              }}
+              addedBy={article.added_by}
+              currentUserId={session.user.id}
+              isAdmin={session.user.isAdmin ?? false}
+            />
+            <MoveArticleButton
+              articleId={article.id}
+              articleTitle={article.title}
+              currentFieldId={article.field_id}
+              addedBy={article.added_by ?? ""}
+              currentUserId={session.user.id}
+              isAdmin={session.user.isAdmin ?? false}
+            />
+            </>
           )}
         </div>
       </div>

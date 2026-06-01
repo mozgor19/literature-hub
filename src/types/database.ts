@@ -76,9 +76,9 @@ export type Database = {
         ]
       }
       authors: {
-        Row: { id: string; name: string; created_at: string }
-        Insert: { id?: string; name: string; created_at?: string }
-        Update: { id?: string; name?: string; created_at?: string }
+        Row: { id: string; name: string; created_at: string; external_id: string | null; external_source: "orcid" | "openalex" | "semantic_scholar" | null; profile_url: string | null }
+        Insert: { id?: string; name: string; created_at?: string; external_id?: string | null; external_source?: "orcid" | "openalex" | "semantic_scholar" | null; profile_url?: string | null }
+        Update: { id?: string; name?: string; created_at?: string; external_id?: string | null; external_source?: "orcid" | "openalex" | "semantic_scholar" | null; profile_url?: string | null }
         Relationships: []
       }
       article_authors: {
@@ -100,10 +100,34 @@ export type Database = {
           { foreignKeyName: "comments_parent_id_fkey"; columns: ["parent_id"]; isOneToOne: false; referencedRelation: "comments"; referencedColumns: ["id"] }
         ]
       }
+      activity_log: {
+        Row: { id: string; action_type: string; actor_id: string; field_id: string | null; article_id: string | null; old_value: Json; new_value: Json; created_at: string; undone_at: string | null; undone_by: string | null; undo_log_id: string | null }
+        Insert: { id?: string; action_type: string; actor_id: string; field_id?: string | null; article_id?: string | null; old_value: Json; new_value: Json; created_at?: string; undone_at?: string | null; undone_by?: string | null; undo_log_id?: string | null }
+        Update: { id?: string; action_type?: string; actor_id?: string; field_id?: string | null; article_id?: string | null; old_value?: Json; new_value?: Json; created_at?: string; undone_at?: string | null; undone_by?: string | null; undo_log_id?: string | null }
+        Relationships: []
+      }
+      pending_field_actions: {
+        Row: { id: string; action_type: string; field_id: string; initiated_by: string; new_name: string | null; status: string; created_at: string; completed_at: string | null; expires_at: string | null }
+        Insert: { id?: string; action_type: string; field_id: string; initiated_by: string; new_name?: string | null; status?: string; created_at?: string; completed_at?: string | null; expires_at?: string | null }
+        Update: { id?: string; action_type?: string; field_id?: string; initiated_by?: string; new_name?: string | null; status?: string; created_at?: string; completed_at?: string | null; expires_at?: string | null }
+        Relationships: [
+          { foreignKeyName: "pending_field_actions_field_id_fkey"; columns: ["field_id"]; isOneToOne: false; referencedRelation: "fields"; referencedColumns: ["id"] },
+          { foreignKeyName: "pending_field_actions_initiated_by_fkey"; columns: ["initiated_by"]; isOneToOne: false; referencedRelation: "users"; referencedColumns: ["id"] }
+        ]
+      }
+      pending_field_action_approvals: {
+        Row: { id: string; action_id: string; approver_id: string; status: string; updated_at: string }
+        Insert: { id?: string; action_id: string; approver_id: string; status?: string; updated_at?: string }
+        Update: { id?: string; action_id?: string; approver_id?: string; status?: string; updated_at?: string }
+        Relationships: [
+          { foreignKeyName: "pending_field_action_approvals_action_id_fkey"; columns: ["action_id"]; isOneToOne: false; referencedRelation: "pending_field_actions"; referencedColumns: ["id"] },
+          { foreignKeyName: "pending_field_action_approvals_approver_id_fkey"; columns: ["approver_id"]; isOneToOne: false; referencedRelation: "users"; referencedColumns: ["id"] }
+        ]
+      }
       notifications: {
-        Row: { id: string; user_id: string; type: string; article_id: string | null; comment_id: string | null; actor_id: string | null; is_read: boolean; created_at: string }
-        Insert: { id?: string; user_id: string; type: string; article_id?: string | null; comment_id?: string | null; actor_id?: string | null; is_read?: boolean; created_at?: string }
-        Update: { id?: string; user_id?: string; type?: string; article_id?: string | null; comment_id?: string | null; actor_id?: string | null; is_read?: boolean; created_at?: string }
+        Row: { id: string; user_id: string; type: string; article_id: string | null; comment_id: string | null; actor_id: string | null; is_read: boolean; created_at: string; pending_action_id: string | null }
+        Insert: { id?: string; user_id: string; type: string; article_id?: string | null; comment_id?: string | null; actor_id?: string | null; is_read?: boolean; created_at?: string; pending_action_id?: string | null }
+        Update: { id?: string; user_id?: string; type?: string; article_id?: string | null; comment_id?: string | null; actor_id?: string | null; is_read?: boolean; created_at?: string; pending_action_id?: string | null }
         Relationships: [
           { foreignKeyName: "notifications_user_id_fkey"; columns: ["user_id"]; isOneToOne: false; referencedRelation: "users"; referencedColumns: ["id"] },
           { foreignKeyName: "notifications_article_id_fkey"; columns: ["article_id"]; isOneToOne: false; referencedRelation: "articles"; referencedColumns: ["id"] },
@@ -149,9 +173,42 @@ export interface OrgWithCount extends DBOrganization {
   article_count: number
 }
 
+export interface PendingFieldAction {
+  id: string
+  action_type: "move_up_delete" | "rename"
+  field_id: string
+  initiated_by: string
+  new_name: string | null
+  status: "pending" | "approved" | "rejected" | "completed" | "cancelled"
+  created_at: string
+  completed_at: string | null
+}
+
+export interface PendingFieldActionApproval {
+  id: string
+  action_id: string
+  approver_id: string
+  status: "pending" | "approved" | "rejected"
+  updated_at: string
+}
+
+export interface PendingActionWithDetails extends PendingFieldAction {
+  field: Pick<DBField, "id" | "name" | "parent_id"> | null
+  initiator: Pick<DBUser, "id" | "name" | "email"> | null
+  approvals: Array<PendingFieldActionApproval & {
+    approver: Pick<DBUser, "id" | "name" | "email">
+  }>
+}
+
 export interface NotificationWithDetails extends DBNotification {
   actor: Pick<DBUser, "id" | "name" | "email" | "image"> | null
   article: Pick<DBArticle, "id" | "title"> | null
+  pending_action?: {
+    id: string
+    action_type: string
+    new_name: string | null
+    field: { name: string } | null
+  } | null
 }
 
 export type ReadStatus = "unread" | "reading" | "read"
@@ -162,7 +219,7 @@ export interface ArticleWithRelations extends DBArticle {
   added_by_user: Pick<DBUser, "id" | "name" | "email"> | null
   project_count: number
   comment_count: number
-  normalized_authors: Pick<DBAuthor, "id" | "name">[]
+  normalized_authors: Pick<DBAuthor, "id" | "name" | "profile_url">[]
   organizations: Pick<DBOrganization, "id" | "name">[]
   my_read_status: ReadStatus
 }

@@ -30,6 +30,70 @@ export async function GET(
   })
 }
 
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const session = await auth()
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+  const { id } = await params
+  const { data: article } = await supabase.from("articles").select("id, added_by").eq("id", id).single()
+  if (!article) return NextResponse.json({ error: "Makale bulunamadı" }, { status: 404 })
+
+  const canEdit = isAdmin(session.user.email) || article.added_by === session.user.id
+  if (!canEdit) return NextResponse.json({ error: "Bu makaleyi düzenleme yetkiniz yok" }, { status: 403 })
+
+  const body = await request.json() as {
+    title?: string; year?: number | null; abstract?: string | null
+    source_url?: string | null; notes?: string | null; git_repo_url?: string | null
+    author_ids?: string[]; new_author_names?: string[]
+  }
+
+  type ArticleUpdate = { title?: string; year?: number | null; abstract?: string | null; source_url?: string | null; notes?: string | null; git_repo_url?: string | null; authors?: string; authors_needs_review?: boolean }
+  const updates: ArticleUpdate = {}
+  if (body.title !== undefined) {
+    if (!body.title?.trim()) return NextResponse.json({ error: "Başlık boş olamaz" }, { status: 400 })
+    updates.title = body.title.trim()
+  }
+  if (body.year !== undefined) updates.year = body.year ?? null
+  if (body.abstract !== undefined) updates.abstract = body.abstract?.trim() || null
+  if (body.source_url !== undefined) updates.source_url = body.source_url?.trim() || null
+  if (body.notes !== undefined) updates.notes = body.notes?.trim() || null
+  if (body.git_repo_url !== undefined) {
+    const raw = body.git_repo_url?.trim()
+    updates.git_repo_url = raw && /^https?:\/\/.+/.test(raw) ? raw : null
+  }
+
+  // Author update: replace normalized authors
+  if (body.author_ids !== undefined || body.new_author_names !== undefined) {
+    const allAuthorIds = [...(body.author_ids ?? [])]
+    if ((body.new_author_names ?? []).length > 0) {
+      const { data: upserted } = await supabase
+        .from("authors")
+        .upsert((body.new_author_names!).map((n) => ({ name: n.trim() })), { onConflict: "name" })
+        .select("id")
+      allAuthorIds.push(...(upserted ?? []).map((a) => a.id))
+    }
+    const { data: authorRows } = await supabase.from("authors").select("id, name").in("id", allAuthorIds)
+    const nameById = Object.fromEntries((authorRows ?? []).map((a) => [a.id, a.name]))
+    updates.authors = allAuthorIds.map((id) => nameById[id] ?? "").filter(Boolean).join(", ")
+    updates.authors_needs_review = false
+    await supabase.from("article_authors").delete().eq("article_id", id)
+    if (allAuthorIds.length > 0) {
+      await supabase.from("article_authors").insert(
+        allAuthorIds.map((authorId, position) => ({ article_id: id, author_id: authorId, position }))
+      )
+    }
+  }
+
+  if (Object.keys(updates).length === 0) return NextResponse.json({ ok: true })
+
+  const { data: updated, error } = await supabase.from("articles").update(updates).eq("id", id).select("*").single()
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json(updated)
+}
+
 export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -41,7 +105,7 @@ export async function DELETE(
 
   // ── 1. Load article + its current tag IDs (needed for orphan cleanup) ───────
   const [articleResult, tagLinksResult] = await Promise.all([
-    supabase.from("articles").select("id, drive_file_id, added_by, field_id").eq("id", id).single(),
+    supabase.from("articles").select("id, title, drive_file_id, added_by, field_id, source_url").eq("id", id).single(),
     supabase.from("article_tags").select("tag_id").eq("article_id", id),
   ])
 
@@ -58,12 +122,12 @@ export async function DELETE(
   }
 
   // ── 3. Delete PDF from Drive ───────────────────────────────────────────────
-  // Service account preferred; falls back to the session's OAuth token.
-  const fallbackToken = session.accessToken
+  // Central credential only — no user token fallback.
+  // 404 (not found / no access) is handled gracefully in deleteFileFromDrive.
   let driveDeleted = true
   if (article.drive_file_id) {
     try {
-      await deleteFileFromDrive(article.drive_file_id, fallbackToken)
+      await deleteFileFromDrive(article.drive_file_id)
     } catch (err) {
       console.error("Drive file deletion failed:", err)
       driveDeleted = false
@@ -100,11 +164,21 @@ export async function DELETE(
     }
   }
 
-  // ── 6. Delete orphaned sub-field (no articles left + has a parent) ──────────
+  // ── 6. Log the deletion before side effects
+  await supabase.from("activity_log").insert({
+    action_type: "article_delete",
+    actor_id: session.user.id,
+    article_id: id,
+    old_value: { title: article.title, field_id: article.field_id, source_url: article.source_url },
+    new_value: {},
+  })
+
+  // ── 7. Delete orphaned sub-field (no articles left + has a parent) ──────────
+  let deletedSubfieldName: string | null = null
   if (article.field_id) {
     const { data: field } = await supabase
       .from("fields")
-      .select("id, parent_id, drive_folder_id")
+      .select("id, name, parent_id, drive_folder_id")
       .eq("id", article.field_id)
       .single()
 
@@ -115,13 +189,10 @@ export async function DELETE(
         .eq("field_id", field.id)
 
       if ((remaining ?? 0) === 0) {
-        // Delete Drive folder first (best-effort; don't block record cleanup)
+        deletedSubfieldName = field.name
         if (field.drive_folder_id) {
-          try {
-            await deleteFileFromDrive(field.drive_folder_id, fallbackToken)
-          } catch (err) {
-            console.error("Sub-field Drive folder deletion failed:", err)
-          }
+          // 404 handled gracefully inside deleteFileFromDrive
+          await deleteFileFromDrive(field.drive_folder_id)
         }
         await supabase.from("fields").delete().eq("id", field.id)
       }
@@ -131,9 +202,7 @@ export async function DELETE(
   return NextResponse.json({
     ok: true,
     driveDeleted,
-    warning:
-      requesterIsAdmin && !driveDeleted
-        ? "Makale kaydı silindi, ancak Drive dosyası silinemedi."
-        : undefined,
+    warning: requesterIsAdmin && !driveDeleted ? "Makale kaydı silindi, ancak Drive dosyası silinemedi." : undefined,
+    deletedSubfieldName,
   })
 }

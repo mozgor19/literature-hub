@@ -11,10 +11,11 @@ import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { FieldWithChildren, AuthorWithCount, OrgWithCount } from "@/types/database"
+import { buildFieldPath } from "@/lib/fields"
 
 const ALL_FIELDS_VALUE = "all"
 
-// Flatten recursive field tree into a flat list with indented labels
+// Flatten recursive field tree into a flat list with indented labels (for dropdown options)
 function flattenFields(
   fields: FieldWithChildren[],
   depth = 0
@@ -90,6 +91,7 @@ export function ArticleFilters() {
   })
 
   const flatFields = flattenFields(fields)
+  const selectedFieldBreadcrumb = fieldId ? buildFieldPath(fieldId, fields) : ""
 
   const updateParam = useCallback(
     (key: string, value: string) => {
@@ -140,9 +142,6 @@ export function ArticleFilters() {
 
   const hasFilters = q || fieldId || tagsParam || authorsParam || orgsParam || yearMin || yearMax || readStatus
 
-  // Find label for currently selected field
-  const selectedFieldLabel = flatFields.find((f) => f.id === fieldId)?.label?.trim() ?? ""
-
   return (
     <aside className="w-full md:w-64 md:shrink-0 space-y-4">
       {/* Search */}
@@ -178,7 +177,7 @@ export function ArticleFilters() {
         >
           <SelectTrigger>
             <SelectValue placeholder="Tüm alanlar">
-              {fieldId ? selectedFieldLabel || "Alan seçildi" : "Tüm Alanlar"}
+              {fieldId ? (selectedFieldBreadcrumb || "Alan seçildi") : "Tüm Alanlar"}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>

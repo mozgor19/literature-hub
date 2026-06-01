@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Upload, Plus, Loader2, Sparkles, RefreshCw, AlertTriangle, ExternalLink } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -17,6 +17,8 @@ import { AuthorInput, parseAuthorsText } from "./AuthorInput"
 import { OrgInput } from "./OrgInput"
 import { Tooltip } from "@/components/ui/tooltip"
 import type { FieldWithChildren } from "@/types/database"
+import { buildFieldPath } from "@/lib/fields"
+import { FieldPathInput } from "@/components/fields/FieldPathInput"
 import type { SelectedAuthor } from "./AuthorInput"
 import type { SelectedOrg } from "./OrgInput"
 import type { DuplicateMatch } from "@/app/api/articles/check-duplicate/route"
@@ -50,6 +52,11 @@ interface HeuristicResponse {
   fieldSources: Partial<Record<string, "embedded" | "heuristic">>
 }
 
+interface AuthorDetail {
+  name: string
+  orcid: string | null
+}
+
 interface LookupResponse {
   title: string | null
   authors: string | null
@@ -61,6 +68,7 @@ interface LookupResponse {
   journal: string | null
   lookupSource: "crossref" | "crossref-title" | "arxiv"
   fieldSources: Partial<Record<string, "crossref" | "crossref-title" | "arxiv">>
+  authorDetails?: AuthorDetail[]
 }
 
 // Small badge shown next to labels for auto-filled fields
@@ -90,6 +98,7 @@ const VERCEL_SAFE_PDF_LIMIT_MB = 4.5
 
 export function AddArticleForm() {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const [submitting, setSubmitting] = useState(false)
   const [checkingDuplicates, setCheckingDuplicates] = useState(false)
   const [duplicateWarning, setDuplicateWarning] = useState<DuplicateMatch[] | null>(null)
@@ -97,6 +106,8 @@ export function AddArticleForm() {
   // Form fields
   const [title, setTitle] = useState("")
   const [authorList, setAuthorList] = useState<SelectedAuthor[]>([])
+  // ORCID profiles from lookup: name → orcid (null = no profile found)
+  const [authorDetails, setAuthorDetails] = useState<AuthorDetail[]>([])
   const [orgList, setOrgList] = useState<SelectedOrg[]>([])
   const [gitRepoUrl, setGitRepoUrl] = useState("")
   const [year, setYear] = useState("")
@@ -141,6 +152,7 @@ export function AddArticleForm() {
   })
 
   const flatFields = flattenFields(fields)
+  const selectedFieldBreadcrumb = selectedFieldId ? buildFieldPath(selectedFieldId, fields) : ""
   const fileSizeMb = file ? file.size / 1024 / 1024 : 0
   const exceedsVercelSafeLimit = fileSizeMb > VERCEL_SAFE_PDF_LIMIT_MB
 
@@ -167,7 +179,7 @@ export function AddArticleForm() {
 
   // Apply metadata from either heuristic or lookup phase, respecting manual overrides.
   const applyMetadata = (
-    data: { title?: string | null; authors?: string | null; year?: number | null; abstract?: string | null; tags?: string[] },
+    data: { title?: string | null; authors?: string | null; year?: number | null; abstract?: string | null; tags?: string[]; authorDetails?: AuthorDetail[] },
     sources: Partial<Record<string, MetadataFieldSource>>,
     sourceUrl?: string | null
   ) => {
@@ -178,6 +190,7 @@ export function AddArticleForm() {
     if (!ov.abstract && data.abstract) setAbstract(data.abstract)
     if (!ov.sourceUrl && sourceUrl) setSourceUrl(sourceUrl)
     if (!ov.tags && data.tags?.length) setTags(data.tags.map(t => ({ id: null, name: t })))
+    if (data.authorDetails?.length) setAuthorDetails(data.authorDetails)
 
     setFieldSources(prev => ({ ...prev, ...sources }))
   }
@@ -202,7 +215,11 @@ export function AddArticleForm() {
       if (!res.ok) return
       const data = await res.json() as LookupResponse
 
-      applyMetadata(data, data.fieldSources, data.sourceUrl ?? undefined)
+      applyMetadata(
+        { ...data, authorDetails: data.authorDetails ?? [] },
+        data.fieldSources,
+        data.sourceUrl ?? undefined
+      )
 
       const src = data.lookupSource === "arxiv" ? "arXiv" : "Crossref"
       const filled = [
@@ -298,7 +315,9 @@ export function AddArticleForm() {
         throw new Error(err.error)
       }
       const newField = await res.json()
-      await refetchFields()
+      // Invalidate + force-refetch so ALL subscribers (Select list, breadcrumb) update immediately
+      await queryClient.invalidateQueries({ queryKey: ["fields"] })
+      await queryClient.refetchQueries({ queryKey: ["fields"] })
 
       setSelectedFieldId(newField.id)
       setShowNewFieldDialog(false)
@@ -342,6 +361,7 @@ export function AddArticleForm() {
     formData.append("org_ids", JSON.stringify(existingOrgIds))
     formData.append("new_orgs", JSON.stringify(newOrgNames))
     if (gitRepoUrl.trim()) formData.append("git_repo_url", gitRepoUrl.trim())
+    formData.append("author_details", JSON.stringify(authorDetails))
     formData.append("file", selectedFile)
 
     try {
@@ -359,6 +379,18 @@ export function AddArticleForm() {
 
       if (!res.ok) throw new Error(data?.error ?? "Makale eklenemedi")
       toast.success("Makale başarıyla eklendi")
+
+      // Warn about authors without a verified scientific profile
+      const warnings = (data as { authorWarnings?: string[] } | null)?.authorWarnings ?? []
+      if (warnings.length > 0) {
+        toast.warning(
+          `Doğrulanmış bilimsel profil bulunamayan yazar${warnings.length > 1 ? "lar" : ""}: ${warnings.join(", ")}. Makale yine de eklendi.`,
+          { duration: 8000 }
+        )
+      }
+
+      await queryClient.invalidateQueries({ queryKey: ["articles"] })
+      await queryClient.invalidateQueries({ queryKey: ["activity-log"] })
       router.push("/")
     } catch (err) {
       const message =
@@ -535,7 +567,9 @@ export function AddArticleForm() {
           <div className="flex gap-2">
             <Select value={selectedFieldId} onValueChange={setSelectedFieldId}>
               <SelectTrigger className="flex-1">
-                <SelectValue placeholder="Alan seçin..." />
+                <SelectValue placeholder="Alan seçin...">
+                  {selectedFieldId ? (selectedFieldBreadcrumb || "Alan seçildi") : "Alan seçin..."}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {flatFields.map(({ id, label }) => (
@@ -744,12 +778,13 @@ export function AddArticleForm() {
               </span>
             </p>
           )}
-          <Input
+          <FieldPathInput
             value={newFieldName}
-            onChange={(e) => setNewFieldName(e.target.value)}
-            placeholder="Alan adı..."
-            onKeyDown={(e) => e.key === "Enter" && handleCreateField()}
-            autoFocus
+            onChange={setNewFieldName}
+            fields={fields}
+            parentId={newFieldParentId}
+            placeholder="Alan adı veya Alan/Alt/Alt-Alt..."
+            onSubmit={handleCreateField}
           />
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowNewFieldDialog(false)}>

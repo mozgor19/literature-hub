@@ -37,5 +37,13 @@ export async function POST(request: Request) {
     .single()
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+  await supabase.from("activity_log").insert({
+    action_type: "project_create",
+    actor_id: session.user.id,
+    old_value: {},
+    new_value: { project_id: data.id, name: data.name },
+  })
+
   return NextResponse.json(data, { status: 201 })
 }

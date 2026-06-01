@@ -4,7 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { signOut } from "next-auth/react"
 import { useSession } from "next-auth/react"
-import { BookOpen, BookText, FolderTree, LogOut, FolderOpen, ChevronDown, User, ShieldAlert } from "lucide-react"
+import { BookOpen, BookText, FolderTree, LogOut, FolderOpen, ChevronDown, User, ShieldAlert, History } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -17,6 +17,7 @@ const navLinks = [
   { href: "/articles", label: "Makaleler", icon: BookText },
   { href: "/fields", label: "Alanlar", icon: FolderTree },
   { href: "/projects", label: "Projeler", icon: FolderOpen },
+  { href: "/activity", label: "Aktivite", icon: History },
 ]
 
 export function Navbar() {

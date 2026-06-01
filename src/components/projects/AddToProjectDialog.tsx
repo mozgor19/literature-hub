@@ -49,6 +49,8 @@ export function AddToProjectDialog({ articleId, articleTitle, open, onOpenChange
       }
       toast.success("Makale projeye eklendi")
       queryClient.invalidateQueries({ queryKey: ["articles"] })
+      queryClient.invalidateQueries({ queryKey: ["projects"] })
+      queryClient.invalidateQueries({ queryKey: ["project"] })
       onOpenChange(false)
     } catch (err) {
       toast.error(String(err))

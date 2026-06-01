@@ -44,6 +44,7 @@ export function ProjectList() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error)
       await queryClient.invalidateQueries({ queryKey: ["projects"] })
+      await queryClient.invalidateQueries({ queryKey: ["activity-log"] })
       setShowCreate(false)
       setName("")
       setDesc("")

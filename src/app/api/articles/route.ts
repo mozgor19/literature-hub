@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
 import { uploadFileToDrive, createDriveFolder } from "@/lib/drive"
+import { enrichAuthors } from "@/lib/author-enrichment"
+import type { AuthorDetail } from "@/lib/metadata-lookup"
 
 export async function GET(request: Request) {
   const session = await auth()
@@ -145,7 +147,7 @@ export async function GET(request: Request) {
   const articleIds = (data ?? []).map((a) => a.id)
   const projectCountMap: Record<string, number> = {}
   const commentCountMap: Record<string, number> = {}
-  const authorMap: Record<string, Array<{ id: string; name: string }>> = {}
+  const authorMap: Record<string, Array<{ id: string; name: string; profile_url: string | null }>> = {}
   const orgMap: Record<string, Array<{ id: string; name: string }>> = {}
   const readStatusMap: Record<string, "reading" | "read"> = {}
   if (articleIds.length > 0) {
@@ -154,7 +156,7 @@ export async function GET(request: Request) {
       supabase.from("comments").select("article_id").in("article_id", articleIds).eq("is_deleted", false),
       supabase
         .from("article_authors")
-        .select("article_id, position, author:authors!author_id(id, name)")
+        .select("article_id, position, author:authors!author_id(id, name, profile_url)")
         .in("article_id", articleIds)
         .order("position"),
       supabase
@@ -174,10 +176,10 @@ export async function GET(request: Request) {
       commentCountMap[row.article_id] = (commentCountMap[row.article_id] ?? 0) + 1
     })
     ;(aaResult.data ?? []).forEach((row) => {
-      const a = row.author as { id: string; name: string } | null
+      const a = row.author as { id: string; name: string; profile_url: string | null } | null
       if (!a) return
       if (!authorMap[row.article_id]) authorMap[row.article_id] = []
-      authorMap[row.article_id].push({ id: a.id, name: a.name })
+      authorMap[row.article_id].push({ id: a.id, name: a.name, profile_url: a.profile_url ?? null })
     })
     ;(aoResult.data ?? []).forEach((row) => {
       const o = row.org as { id: string; name: string } | null
@@ -240,6 +242,7 @@ export async function POST(request: Request) {
   const newAuthorNames = JSON.parse((formData.get("new_authors") as string) || "[]") as string[]
   const existingOrgIds = JSON.parse((formData.get("org_ids") as string) || "[]") as string[]
   const newOrgNames = JSON.parse((formData.get("new_orgs") as string) || "[]") as string[]
+  const authorDetails = JSON.parse((formData.get("author_details") as string) || "[]") as AuthorDetail[]
   const git_repo_url_raw = (formData.get("git_repo_url") as string | null)?.trim() || null
   // Light server-side URL validation
   const git_repo_url =
@@ -278,9 +281,6 @@ export async function POST(request: Request) {
   const parentName = parentField?.name ?? null
   const driveFolderPath = parentName ? `${parentName} / ${field.name}` : field.name
 
-  // Fallback token used when GOOGLE_SERVICE_ACCOUNT_JSON is not set
-  const fallbackToken = session.accessToken
-
   // Ensure field has a Drive folder; create it (and parent folder) if missing
   let driveFolderId = field.drive_folder_id
   if (!driveFolderId) {
@@ -288,7 +288,7 @@ export async function POST(request: Request) {
 
     if (field.parent_id && parentField) {
       if (!parentField.drive_folder_id) {
-        const newParentId = await createDriveFolder(parentName ?? field.name, process.env.DRIVE_ROOT_FOLDER_ID!, fallbackToken)
+        const newParentId = await createDriveFolder(parentName ?? field.name, process.env.DRIVE_ROOT_FOLDER_ID!)
         await supabase.from("fields").update({ drive_folder_id: newParentId }).eq("id", field.parent_id)
         driveParentId = newParentId
       } else {
@@ -297,7 +297,7 @@ export async function POST(request: Request) {
     }
 
     try {
-      driveFolderId = await createDriveFolder(field.name, driveParentId, fallbackToken)
+      driveFolderId = await createDriveFolder(field.name, driveParentId)
       await supabase.from("fields").update({ drive_folder_id: driveFolderId }).eq("id", field_id)
     } catch (err) {
       console.error("Drive folder creation failed:", err)
@@ -314,8 +314,7 @@ export async function POST(request: Request) {
       file.name || `${title}.pdf`,
       file.type || "application/pdf",
       buffer,
-      driveFolderId,
-      fallbackToken
+      driveFolderId
     )
     driveFileId = result.fileId
     driveWebLink = result.webViewLink
@@ -434,5 +433,45 @@ export async function POST(request: Request) {
       )
   }
 
-  return NextResponse.json(article, { status: 201 })
+  // Log article creation
+  await supabase.from("activity_log").insert({
+    action_type: "article_add",
+    actor_id: session.user.id,
+    article_id: article.id,
+    old_value: {},
+    new_value: { title: article.title, field_id: article.field_id },
+  })
+
+  // Enrich authors with ORCID/external IDs from lookup metadata (best-effort)
+  let authorWarnings: string[] = []
+  if (authorDetails.length > 0 && allAuthorIds.length > 0) {
+    try {
+      const enrichment = await enrichAuthors(allAuthorIds, authorDetails)
+      authorWarnings = enrichment.unverifiedNames
+    } catch (err) {
+      console.error("Author enrichment failed (non-fatal):", err)
+    }
+  }
+
+  // Notify all other users about the new article (best-effort)
+  try {
+    const { data: otherUsers } = await supabase
+      .from("users")
+      .select("id")
+      .neq("id", session.user.id)
+    if (otherUsers && otherUsers.length > 0) {
+      await supabase.from("notifications").insert(
+        otherUsers.map((u) => ({
+          user_id: u.id,
+          type: "new_article",
+          actor_id: session.user.id,
+          article_id: article.id,
+        }))
+      )
+    }
+  } catch (err) {
+    console.error("New-article notifications failed (non-fatal):", err)
+  }
+
+  return NextResponse.json({ ...article, authorWarnings }, { status: 201 })
 }

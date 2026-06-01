@@ -51,6 +51,7 @@ export function DeleteProjectDialog({
 
       await queryClient.invalidateQueries({ queryKey: ["projects"] })
       await queryClient.invalidateQueries({ queryKey: ["project"] })
+      await queryClient.invalidateQueries({ queryKey: ["activity-log"] })
       toast.success("Proje silindi")
       closeDialog(false)
 

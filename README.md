@@ -1,38 +1,48 @@
 # Literature Hub
 
-Araştırma grubunun ortak makale havuzu. Makaleleri Google Drive'da PDF olarak depolar, Supabase/Postgres'te metadata (alan, etiket, proje referansları) tutar.
+Araştırma grubunun ortak makale havuzu. PDF'leri Google Drive'da depolar, Supabase/Postgres'te metadata tutar.
 
 **Canlı:** [literature-hub-amber.vercel.app](https://literature-hub-amber.vercel.app)
 
-## Genel Bakış
+## Özellikler
 
-- **Havuz (Pool)**: Tüm makaleler alan bazlı Drive klasör hiyerarşisinde saklanır.
-- **Projeler**: Havuzdaki makalelere referans veren koleksiyonlar. Dosya kopyalanmaz.
-- **Alanlar**: Drive klasörlerine 1:1 eşlenen hiyerarşi (Ana Alan → Alt Alan).
-- **Etiketler**: Çok boyutlu sınıflandırma; bir makale birden fazla etiketle işaretlenebilir.
-- **Kuruluşlar**: Makalelere kuruluş/üniversite bilgisi eklenebilir; filtrele ve listede görüntüle.
-- **Yazarlar**: Makale yazar bilgisi ayrı alan olarak saklanır.
-- **Git Repo**: Makaleye ilişkilendirilmiş kaynak kodu deposu için Git repo URL alanı.
-- **Yorumlar**: Her makale detay sayfasında yorum yapılabilir; yorum sayısı liste görünümünde rozet olarak gösterilir.
-- **BibTeX dışa aktarım**: Liste filtreleriyle eşleşen makaleler veya tek makale BibTeX olarak dışa aktarılabilir.
-- **Olası tekrar uyarıları**: Yeni makale eklerken aynı DOI veya yüksek benzerlikte başlık bulunursa kullanıcı Türkçe uyarı görür; ekleme engellenmez.
-- **Kişisel okuma durumu**: Her kullanıcı makaleleri kendisi için `Okunmadı`, `Okunuyor` veya `Okundu` olarak işaretleyebilir.
+| Kategori | Özellik |
+|---|---|
+| **Havuz** | Alan hiyerarşisi (Ana Alan → Alt Alan), Drive klasörlerine 1:1 |
+| **Makaleler** | PDF yükleme, Crossref/arXiv ile otomatik metadata doldurma, BibTeX dışa aktarım |
+| **Yazarlar** | Normalize yazar DB, ORCID/OpenAlex kimliği otomatik eşleştirme, profil linki |
+| **Projeler** | Makale referansları; kopya oluşturulmaz |
+| **Etiket & Kuruluş** | Çok boyutlu sınıflandırma, filtreler |
+| **Atıf sayısı** | Semantic Scholar entegrasyonu; makale detayında güncelleme butonu |
+| **Okuma durumu** | Kişisel `Okunmadı / Okunuyor / Okundu`; filtre ve sayaçlar |
+| **Yorumlar** | Makale detayında iç içe yorum; yorum sayısı rozeti |
+| **Bildirimler** | Yeni makale, yorum, alan işlemi onay/red, yeniden adlandırma, taşıma |
+| **Alan yönetimi** | Alt alan yeniden adlandırma, taşı-ve-sil, onay akışı (başkasının makalesi varsa), admin override |
+| **Aktivite log** | rename/move işlemleri geri alınabilir (undo); çift onay koruması |
+| **UI** | Responsive (mobil kart + masaüstü tablo), PWA, tooltip, iki aşamalı silme |
+| **Güvenlik** | Sunucu taraflı yetki guard'ları; Drive işlemleri merkezi kimlikle |
 
-## Arayüz Özellikleri
+### Mimari ve Yetki Modeli
 
-- **Responsive tasarım**: Mobilde kart görünümü, masaüstünde tablo görünümü.
-- **Tooltip**: Tüm ikon butonların üzerine gelindiğinde açıklama gösterilir (klavye erişilebilir).
-- **İki aşamalı silme**: Makale silme işlemi ikinci bir onay adımı gerektirir; geri alınamaz işlem uyarısı gösterilir.
-- **Proje sayacı**: Makalenin kaç projede yer aldığı liste görünümünde rozet olarak gösterilir.
-- **Okuma durumu filtresi**: Makale listesinde kişisel okuma durumu filtresi diğer filtrelerle birlikte kullanılabilir.
-- **Admin tekrar raporu**: Admin menüsündeki "Olası Tekrarlar" sayfası olası tekrar gruplarını yalnızca raporlar; silme işlemi mevcut makale silme yetki kontrollerinden geçer.
-- **PWA**: Tarayıcıdan masaüstüne veya ana ekrana yüklenebilir (Progressive Web App desteği).
+```
+Kullanıcı isteği → Next.js API Route (sunucu guard)
+                        ↓
+                  İzin kontrolü:
+                  • Yeniden adlandırma: herkes yapabilir, oluşturana bildirim
+                  • Makale taşıma:     herkes yapabilir, yükleyene bildirim
+                  • Alt alan silme:    sadece kendi makaleleri → direkt
+                                       başkasının makalesi → onay beklenir
+                                       admin → her zaman direkt
+                        ↓
+                  Drive işlemi (CENTRAL_DRIVE_REFRESH_TOKEN)
+                  — merkezi kimlik dosya sahibidir
+                  — kim tetikledi ≠ kim yürüttü
+```
 
-## Kullanım Notları
+"Merkezi kimlik" dosya sahipliği sorununu çözer: başka kullanıcının oluşturduğu
+klasörü bile admin silebilir, çünkü asıl sahibi merkezi hesaptır.
 
-- **BibTeX kapsamları**: Makale detayındaki BibTeX butonu yalnızca açık makaleyi dışa aktarır. Makale listesindeki "BibTeX Dışa Aktar" butonu aktif arama, alan, etiket, yazar, kuruluş, yıl ve okuma durumu filtreleriyle eşleşen sonuçları dışa aktarır.
-- **Tekrar uyarıları**: Ekleme formu kayıt öncesinde DOI'yi küçük harfe çevirip `https://doi.org/` / `http://doi.org/` / `doi:` öneklerini temizleyerek güçlü eşleşme arar. DOI yoksa normalize edilmiş başlık benzerliğiyle yumuşak eşleşme arar. Eşleşme varsa "Yine de ekle" veya "İptal" seçilebilir; otomatik silme veya engelleme yoktur.
-- **Okuma durumu kişiseldir**: Okuma durumu ortak makale kaydında tutulmaz; `article_read_status` tablosunda kullanıcı-makale bazında saklanır. Satır yoksa durum `Okunmadı` kabul edilir. Admin dahil hiçbir kullanıcı başka bir kullanıcının okuma durumunu düzenlemez.
+---
 
 ## Kurulum
 
@@ -46,17 +56,19 @@ npm install
 
 ```bash
 cp .env.example .env.local
+# .env.local dosyasını aşağıdaki rehbere göre doldurun
 ```
 
-`.env.local` dosyasını doldurun (aşağıdaki bölümlere bakın).
+### 3. Supabase şemasını uygula
 
-### 3. Geliştirme sunucusunu başlat
+Supabase SQL Editor'e `supabase/migrations/` altındaki dosyaları **sırayla** çalıştırın
+(`001_initial.sql` → `002_...` → ... → son migration).
+
+### 4. Geliştirme sunucusunu başlat
 
 ```bash
-npm run dev
+npm run dev        # http://localhost:3000
 ```
-
-[http://localhost:3000](http://localhost:3000) adresinden erişin.
 
 ---
 
@@ -65,87 +77,124 @@ npm run dev
 ### OAuth 2.0 + Drive API
 
 1. [Google Cloud Console](https://console.cloud.google.com) → **APIs & Services → Library** → **Google Drive API** → Enable.
-2. **APIs & Services → OAuth consent screen** → External → uygulama adı, support e-posta doldurun → **Scopes** ekle:
+2. **OAuth consent screen** → External → uygulama adı + support e-posta → **Scopes:**
    - `https://www.googleapis.com/auth/userinfo.email`
    - `https://www.googleapis.com/auth/userinfo.profile`
    - `https://www.googleapis.com/auth/drive`
-3. **APIs & Services → Credentials → Create Credentials → OAuth client ID**:
-   - Application type: **Web application**
-   - Authorized redirect URIs: `http://localhost:3000/api/auth/callback/google` (ve production URL'nizi ekleyin)
-4. `GOOGLE_CLIENT_ID` ve `GOOGLE_CLIENT_SECRET` değerlerini kopyalayın.
+3. **Credentials → Create → OAuth client ID** → Web application
+   - Authorized redirect URIs: `http://localhost:3000/api/auth/callback/google`
+   - (Production'da da kendi URL'nizi ekleyin)
+4. `GOOGLE_CLIENT_ID` ve `GOOGLE_CLIENT_SECRET` kopyalayın.
 
 ### Drive Kök Klasörü
 
-1. Google Drive'da araştırma grubu için paylaşılan bir klasör oluşturun.
-2. Klasörü grubun tüm üyeleriyle paylaşın.
-3. Klasörün URL'sindeki ID'yi kopyalayın:
-   `https://drive.google.com/drive/folders/**<BURAYA_ID>**`
-4. `DRIVE_ROOT_FOLDER_ID` değişkenine atayın.
+1. Drive'da paylaşılan bir kök klasör oluşturun; tüm üyelerle paylaşın.
+2. URL'deki ID'yi kopyalayın: `drive.google.com/drive/folders/**<ID>**`
+3. `DRIVE_ROOT_FOLDER_ID` değişkenine atayın.
 
 ---
 
 ## Supabase Kurulumu
 
-1. [supabase.com](https://supabase.com) → yeni proje oluşturun.
-2. **SQL Editor** → `supabase/migrations/001_initial.sql` içeriğini yapıştırıp çalıştırın.
-3. **Project Settings → API** sayfasından:
-   - `NEXT_PUBLIC_SUPABASE_URL` = Project URL
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = anon / public key
-   - `SUPABASE_SERVICE_ROLE_KEY` = service_role key (gizli tutun!)
+1. [supabase.com](https://supabase.com) → yeni proje.
+2. **Project Settings → API** sayfasından:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `SUPABASE_SERVICE_ROLE_KEY` (gizli tutun)
+   - `SUPABASE_JWT_SECRET` (JWT Settings)
 
 ---
 
 ## Ortam Değişkenleri
 
 ```env
-GOOGLE_CLIENT_ID=           # Google Cloud OAuth client ID
-GOOGLE_CLIENT_SECRET=       # Google Cloud OAuth client secret
-NEXTAUTH_SECRET=            # openssl rand -base64 32
-NEXTAUTH_URL=               # http://localhost:3000 (production'da tam URL)
-DRIVE_ROOT_FOLDER_ID=       # Paylaşılan Drive kök klasörünün ID'si
-NEXT_PUBLIC_SUPABASE_URL=   # Supabase project URL
-NEXT_PUBLIC_SUPABASE_ANON_KEY=   # Supabase anon key
-SUPABASE_SERVICE_ROLE_KEY=  # Supabase service role key (sunucu taraflı)
+# Google OAuth
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+# NextAuth
+NEXTAUTH_SECRET=          # openssl rand -base64 32
+NEXTAUTH_URL=             # http://localhost:3000 (production'da tam URL)
+
+# Google Drive
+DRIVE_ROOT_FOLDER_ID=     # Paylaşılan kök klasör ID'si
+
+# Merkezi Drive kimliği — tüm Drive yazma işlemleri bu hesap üzerinden
+CENTRAL_DRIVE_REFRESH_TOKEN=  # Aşağıdaki adımlara bakın
+
+# Supabase
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+SUPABASE_JWT_SECRET=
+
+# Admin
+ADMIN_EMAILS=             # Virgülle ayrılmış e-posta adresleri
+
+# Opsiyonel
+CROSSREF_CONTACT_EMAIL=   # Crossref "polite pool" için e-posta (önerilir)
 ```
 
-Bu özellikler için yeni ortam değişkeni eklenmedi. Admin tekrar raporu mevcut admin yetki modeliyle çalışır.
+### `CENTRAL_DRIVE_REFRESH_TOKEN` nasıl alınır
+
+Tüm Drive işlemleri (yükleme, taşıma, silme) sunucu tarafında tek bir merkezi
+admin hesabıyla yürütülür. Bu sayede dosya sahipliği sorunları oluşmaz.
+
+**Adımlar (OAuth Playground, OOB flow değil):**
+
+1. Google Cloud Console → OAuth Client → **Authorized redirect URIs** listesine
+   `https://developers.google.com/oauthplayground` ekleyin.
+2. Uygulama "Testing" modundaysa **OAuth consent screen → Test users** →
+   admin e-postasını ekleyin.
+3. [OAuth 2.0 Playground](https://developers.google.com/oauthplayground) →
+   ⚙ (sağ üst) → **Use your own OAuth credentials** kutusunu işaretleyin →
+   Client ID ve Client Secret girin.
+4. Sol listeden `Drive API v3 → https://www.googleapis.com/auth/drive` seçin →
+   **Authorize APIs** → admin hesabıyla giriş yapın.
+5. **Exchange authorization code for tokens** → **Refresh token** değerini kopyalayın.
+6. `.env.local`'e ekleyin:
+   ```
+   CENTRAL_DRIVE_REFRESH_TOKEN=1//0eXXX...
+   ```
+7. Production'da (Vercel vb.) şifreli Environment Variable olarak saklayın.
+   **Asla commit etmeyin.**
+
+**Göç (mevcut non-admin klasörler için):**
+
+Migration uygulandıktan sonra admin hesabıyla giriş yapıp çalıştırın:
+
+```
+POST /api/admin/drive-migration/test-field
+Body: { "dry_run": false }
+```
 
 ---
 
 ## Vercel'e Deploy
 
-1. GitHub'a push edin.
+1. Repoyu GitHub'a push edin.
 2. [vercel.com](https://vercel.com) → **Add New Project** → repoyu seçin.
-3. **Environment Variables** bölümünde `.env.local` değerlerini tek tek girin.
-4. Google Cloud Console'da Authorized Redirect URI olarak `https://<your-domain>/api/auth/callback/google` ekleyin.
-5. `NEXTAUTH_URL` değişkenini production URL'niz ile güncelleyin.
+3. **Environment Variables** bölümünde `.env.local` değerlerini girin.
+4. Google Cloud Console → OAuth Client → production URL'yi redirect URI olarak ekleyin.
+5. `NEXTAUTH_URL` = `https://<your-domain>`.
 
-> **Not — Dosya boyutu sınırı:** Vercel Hobby tier'da request body 4.5 MB ile sınırlıdır. Büyük PDF'ler için Vercel Pro veya `NEXT_BODY_SIZE_LIMIT` ayarı gerekebilir.
-
----
-
-## Alternatif: Google Sheets Metadata Deposu
-
-Supabase yerine Google Sheets + Sheets API kullanılabilir:
-- Sıfır ek altyapı
-- Ancak etiketler ve projeler gibi ilişkisel veriler için daha az uygun
-- Küçük gruplar için (`<200 makale`) geçerli bir seçenek
-
-Bu README varsayılan olarak Supabase'i anlatır. Sheets alternatifi ileriki bir geliştirme olarak değerlendirilebilir.
+> **Dosya boyutu sınırı:** Vercel Hobby'de istek gövdesi 4.5 MB ile sınırlıdır.
+> Büyük PDF'ler için Pro tier veya ayrı bir yükleme proxy gerekebilir.
 
 ---
 
-## Roadmap
+## Kullanım Notları
 
-Tamamlananlar:
-
-- [x] **BibTeX dışa aktarım**: Tek makale ve filtrelenmiş liste kapsamları.
-- [x] **Olası tekrar tespiti**: DOI ve başlık benzerliği uyarıları, admin rapor görünümü.
-- [x] **Kişisel okuma durumu**: Kullanıcı bazlı durum kontrolü, filtre ve sayaçlar.
-
-Gelecek geliştirmeler:
-
-- **Tarayıcı eklentisi**: Web'den hızlı makale/PDF ekleme.
-- **Uygulama içi PDF anotasyonu**: PDF üzerinde not alma ve işaretleme.
-- **Atıf sayıları**: Makaleler için atıf metriklerini görüntüleme.
-- **Öneriler**: Havuzdaki ilgi alanlarına göre makale önerileri.
+- **BibTeX**: Makale detayındaki buton yalnızca o makaleyi aktarır. Liste sayfasındaki
+  buton aktif filtreyle eşleşen tüm makaleleri (en fazla 1 000) aktarır.
+- **Tekrar uyarısı**: Kayıt öncesi DOI (tam eşleşme) ve başlık (benzerlik) kontrol
+  edilir; eşleşme bulunursa uyarı çıkar ama ekleme engellenmez.
+- **Yazar profili**: DOI üzerinden Crossref'ten ORCID alınabiliyorsa profil linki
+  makale detayında yazar adının yanında gösterilir; profil bulunamayan yazarlar için
+  ekleme sırasında uyarı verilir ama işlem durdurlmaz.
+- **Okuma durumu kişiseldir**: `article_read_status` tablosunda kullanıcı-makale
+  bazında saklanır; başka kullanıcının durumunu değiştiremezsiniz.
+- **Bildirimler**: Yeni makale eklendiğinde ekleyen hariç tüm üyeler bildirim alır.
+  Alan işlemi onayı veya reddi ilgili kullanıcılara iletilir.
+- **Admin yetkisi**: `ADMIN_EMAILS` ile belirlenir; sunucu tarafında kontrol edilir.
+  Admin tüm onay akışlarını bypass eder ve her makaleyi/alanı silebilir.

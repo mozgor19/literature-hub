@@ -3,7 +3,6 @@ import { Readable } from "stream"
 
 // ─── Client factories ─────────────────────────────────────────────────────────
 
-// Service-account singleton (long-lived, handles its own token refresh)
 let _serviceAccountClient: ReturnType<typeof google.drive> | null = null
 
 function buildServiceAccountClient(): ReturnType<typeof google.drive> {
@@ -15,7 +14,7 @@ function buildServiceAccountClient(): ReturnType<typeof google.drive> {
     decoded = Buffer.from(raw, "base64").toString("utf-8")
     JSON.parse(decoded)
   } catch {
-    decoded = raw // already plain JSON
+    decoded = raw
   }
 
   const key = JSON.parse(decoded) as { client_email: string; private_key: string }
@@ -28,40 +27,53 @@ function buildServiceAccountClient(): ReturnType<typeof google.drive> {
   return _serviceAccountClient
 }
 
-function buildUserOAuthClient(accessToken: string): ReturnType<typeof google.drive> {
+let _centralClient: ReturnType<typeof google.drive> | null = null
+
+function buildCentralCredentialClient(): ReturnType<typeof google.drive> {
+  if (_centralClient) return _centralClient
+
+  if (!process.env.CENTRAL_DRIVE_REFRESH_TOKEN) {
+    throw new Error("CENTRAL_DRIVE_REFRESH_TOKEN ortam değişkeni ayarlanmamış.")
+  }
   const auth = new google.auth.OAuth2(
     process.env.GOOGLE_CLIENT_ID,
     process.env.GOOGLE_CLIENT_SECRET
   )
-  auth.setCredentials({ access_token: accessToken })
-  return google.drive({ version: "v3", auth })
+  auth.setCredentials({ refresh_token: process.env.CENTRAL_DRIVE_REFRESH_TOKEN })
+  _centralClient = google.drive({ version: "v3", auth })
+  return _centralClient
 }
 
 /**
- * Returns a Drive client.
+ * Returns a Drive client for WRITE operations.
  *
- * Priority:
- *   1. Service account  (GOOGLE_SERVICE_ACCOUNT_JSON)  — preferred; shared access, no expiry
- *   2. User OAuth token (fallbackAccessToken)           — requires drive.file scope on sign-in
+ * Uses ONLY:
+ *   1. Service account (GOOGLE_SERVICE_ACCOUNT_JSON) — preferred
+ *   2. Central refresh token (CENTRAL_DRIVE_REFRESH_TOKEN)
  *
- * If neither is available the function throws a clear setup error.
+ * No user-OAuth fallback. Every file/folder created this way is owned by the
+ * central account, so any subsequent rename/delete/move will succeed regardless
+ * of who triggered the action in the app.
+ *
+ * Permission guard (who CAN trigger an action) is enforced in the route handler
+ * BEFORE calling Drive; this function is only the executor.
  */
-function getDriveClient(fallbackAccessToken?: string): ReturnType<typeof google.drive> {
+function getWriteClient(): ReturnType<typeof google.drive> {
   if (process.env.GOOGLE_SERVICE_ACCOUNT_JSON) {
     try {
       return buildServiceAccountClient()
     } catch (err) {
-      console.error("Service account client build failed, falling back to user token:", err)
-      if (fallbackAccessToken) return buildUserOAuthClient(fallbackAccessToken)
-      throw err
+      console.error("Service account client build failed, trying central credential:", err)
     }
   }
-  if (fallbackAccessToken) {
-    return buildUserOAuthClient(fallbackAccessToken)
+
+  if (process.env.CENTRAL_DRIVE_REFRESH_TOKEN) {
+    return buildCentralCredentialClient()
   }
+
   throw new Error(
-    "Drive erişimi yapılandırılmamış. " +
-      "GOOGLE_SERVICE_ACCOUNT_JSON ortam değişkenini ayarlayın veya yeniden giriş yapın."
+    "Drive yazma işlemleri için merkezi kimlik yapılandırılmamış. " +
+    "CENTRAL_DRIVE_REFRESH_TOKEN veya GOOGLE_SERVICE_ACCOUNT_JSON ayarlayın."
   )
 }
 
@@ -102,16 +114,15 @@ function isRetryable(err: unknown): boolean {
   return false
 }
 
-// ─── Public helpers ───────────────────────────────────────────────────────────
-// Each function accepts an optional `accessToken` used as fallback when
-// GOOGLE_SERVICE_ACCOUNT_JSON is not set (e.g. during initial local dev).
+// ─── Public write helpers ─────────────────────────────────────────────────────
+// All write operations use the central credential only.
+// No accessToken / user-OAuth fallback — ownership stays with the central account.
 
 export async function createDriveFolder(
   name: string,
-  parentId: string,
-  accessToken?: string
+  parentId: string
 ): Promise<string> {
-  const drive = getDriveClient(accessToken)
+  const drive = getWriteClient()
   const res = await withRetry(() =>
     drive.files.create({
       requestBody: { name, mimeType: "application/vnd.google-apps.folder", parents: [parentId] },
@@ -126,10 +137,9 @@ export async function uploadFileToDrive(
   fileName: string,
   mimeType: string,
   buffer: Buffer,
-  folderId: string,
-  accessToken?: string
+  folderId: string
 ): Promise<{ fileId: string; webViewLink: string }> {
-  const drive = getDriveClient(accessToken)
+  const drive = getWriteClient()
   const res = await withRetry(() =>
     drive.files.create({
       requestBody: { name: fileName, parents: [folderId] },
@@ -143,19 +153,88 @@ export async function uploadFileToDrive(
   return { fileId: res.data.id, webViewLink: res.data.webViewLink }
 }
 
-export async function deleteFileFromDrive(
+/**
+ * Delete a Drive file/folder.
+ * Gracefully handles 404 (already deleted or not accessible by the central
+ * account) — logs a warning but does NOT throw.
+ */
+export async function deleteFileFromDrive(fileId: string): Promise<void> {
+  const drive = getWriteClient()
+  try {
+    await withRetry(() => drive.files.delete({ fileId }))
+  } catch (err) {
+    const status = (err as { status?: number; code?: number }).status
+      ?? (err as { status?: number; code?: number }).code
+    if (status === 404) {
+      console.warn(
+        `Drive dosyası/klasörü bulunamadı veya merkezi hesap erişemiyor (ID: ${fileId}). ` +
+        "İşlem atlandı — DB tutarlı."
+      )
+      return
+    }
+    throw err
+  }
+}
+
+/** Move a Drive file/folder to a new parent folder. Verifies the move succeeded. */
+export async function moveDriveFile(
   fileId: string,
-  accessToken?: string
+  toParentId: string,
+  fromParentId: string
 ): Promise<void> {
-  const drive = getDriveClient(accessToken)
-  await withRetry(() => drive.files.delete({ fileId }))
+  const drive = getWriteClient()
+  const res = await withRetry(() =>
+    drive.files.update({
+      fileId,
+      addParents: toParentId,
+      removeParents: fromParentId,
+      fields: "id,parents",
+    })
+  )
+  const parents = (res.data.parents ?? []) as string[]
+  if (!parents.includes(toParentId)) {
+    throw new Error(
+      `Drive dosyası taşınamadı (ID: ${fileId}). Mevcut parents: ${parents.join(",")}`
+    )
+  }
+}
+
+/**
+ * Copy a Drive file into a destination folder using the central credential.
+ * The copy is owned by the central account. The original is NOT deleted.
+ */
+export async function copyDriveFile(
+  fileId: string,
+  destinationParentId: string
+): Promise<{ fileId: string; webViewLink: string }> {
+  const drive = getWriteClient()
+  const res = await withRetry(() =>
+    drive.files.copy({
+      fileId,
+      requestBody: { parents: [destinationParentId] },
+      fields: "id,webViewLink",
+    })
+  )
+  if (!res.data.id || !res.data.webViewLink) {
+    throw new Error("Drive file copy returned incomplete data")
+  }
+  return { fileId: res.data.id, webViewLink: res.data.webViewLink }
+}
+
+export async function renameDriveFile(
+  fileId: string,
+  newName: string
+): Promise<void> {
+  const drive = getWriteClient()
+  await withRetry(() =>
+    drive.files.update({ fileId, requestBody: { name: newName } })
+  )
 }
 
 export async function listDriveFolders(
-  parentId: string,
-  accessToken?: string
+  parentId: string
 ): Promise<Array<{ id: string; name: string }>> {
-  const drive = getDriveClient(accessToken)
+  const drive = getWriteClient()
   const res = await withRetry(() =>
     drive.files.list({
       q: `'${parentId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,

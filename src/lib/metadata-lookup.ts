@@ -13,6 +13,11 @@
 export type LookupSource = "crossref" | "crossref-title" | "arxiv"
 export type LookupFieldSource = "crossref" | "crossref-title" | "arxiv"
 
+export interface AuthorDetail {
+  name: string
+  orcid: string | null   // bare ID, e.g. "0000-0001-2345-6789"
+}
+
 export interface LookupResult {
   title: string | null
   authors: string | null
@@ -24,6 +29,7 @@ export interface LookupResult {
   journal: string | null
   lookupSource: LookupSource
   fieldSources: Partial<Record<"title" | "authors" | "year" | "abstract" | "tags" | "journal", LookupFieldSource>>
+  authorDetails: AuthorDetail[]  // per-author structured data; may be empty
 }
 
 // ─── In-process cache (per Vercel function instance, TTL 24 h) ───────────────
@@ -69,7 +75,13 @@ function cleanDoi(raw: string): string {
 
 // ─── Crossref ─────────────────────────────────────────────────────────────────
 
-interface CrossrefAuthor { given?: string; family?: string; name?: string }
+interface CrossrefAuthor {
+  given?: string
+  family?: string
+  name?: string
+  ORCID?: string              // e.g. "http://orcid.org/0000-0001-2345-6789"
+  "authenticated-orcid"?: boolean
+}
 interface CrossrefMessage {
   DOI?: string
   title?: string[]
@@ -86,10 +98,21 @@ interface CrossrefMessage {
 
 function parseCrossref(msg: CrossrefMessage, source: LookupSource): LookupResult {
   const title = msg.title?.[0]?.trim() ?? null
-  const authors = msg.author
-    ?.map(a => a.name?.trim() ?? [a.given, a.family].filter(Boolean).join(" ").trim())
-    .filter(Boolean)
-    .join(", ") ?? null
+
+  // Extract structured author details (name + ORCID where available)
+  const authorDetails: AuthorDetail[] = (msg.author ?? []).map(a => {
+    const name = a.name?.trim() ?? [a.given, a.family].filter(Boolean).join(" ").trim()
+    const orcidRaw = a.ORCID ?? null
+    const orcid = orcidRaw
+      ? orcidRaw.replace(/^https?:\/\/orcid\.org\//, "").trim()
+      : null
+    return { name, orcid }
+  }).filter(ad => ad.name.length > 0)
+
+  const authors = authorDetails.length > 0
+    ? authorDetails.map(ad => ad.name).filter(Boolean).join(", ")
+    : null
+
   const abstract = msg.abstract ? stripHtml(msg.abstract).slice(0, 2000) : null
   const tags = uniqueTags((msg.subject ?? []).slice(0, 8))
   const journal = msg["container-title"]?.[0]?.trim() ?? null
@@ -112,7 +135,7 @@ function parseCrossref(msg: CrossrefMessage, source: LookupSource): LookupResult
   if (tags.length > 0) fieldSources.tags = source
   if (journal) fieldSources.journal = source
 
-  return { title, authors, year, abstract, tags, sourceUrl, doi, journal, lookupSource: source, fieldSources }
+  return { title, authors, year, abstract, tags, sourceUrl, doi, journal, lookupSource: source, fieldSources, authorDetails }
 }
 
 export async function lookupByDoi(doi: string): Promise<LookupResult | null> {
@@ -234,6 +257,7 @@ function parseArxivXml(xml: string): LookupResult | null {
     sourceUrl, doi, journal: null,
     lookupSource: "arxiv",
     fieldSources,
+    authorDetails: [],  // arXiv feed doesn't provide ORCID
   }
 }
 
