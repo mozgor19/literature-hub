@@ -144,6 +144,7 @@ ALLOWED_EMAILS=           # Giriş yapabilenler (e-posta veya @alanadi); boşsa 
 
 # Opsiyonel
 CROSSREF_CONTACT_EMAIL=   # Crossref "polite pool" için e-posta (önerilir)
+OPENALEX_API_KEY=         # Ücretsiz OpenAlex anahtarı: referans ve atıf sorguları için (önerilir)
 AI_KEY_ENCRYPTION_SECRET= # Kullanıcı Claude anahtarlarını şifreler; boşsa NEXTAUTH_SECRET'tan türetilir
 ```
 

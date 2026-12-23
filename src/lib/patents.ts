@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabase"
 import { ApiError, must, text } from "@/lib/api"
-import { createDriveFolder, listDriveFolders } from "@/lib/drive"
+import { createDriveFolder, deleteFileFromDrive, listDriveFolders } from "@/lib/drive"
 import { normalizeTitle } from "@/lib/similarity"
 import { httpUrl } from "@/lib/url"
 
@@ -93,4 +93,42 @@ export async function checkSubdomain(id: string | null, companyId: string, domai
   if (sub.company_id !== companyId || sub.domain_id !== domainId) {
     throw new ApiError(400, "Alt alan bu şirkete ait değil")
   }
+}
+
+/**
+ * Remove a domain, or one company from a domain, with its patents and Drive
+ * folder. The company record and its roadmap stay: the company may be active
+ * in other domains, and adding it again brings the roadmap back.
+ */
+export async function removePatentScope(
+  { domainId, companyId }: { domainId: string; companyId?: string },
+  ownerId: string | null,
+  user: { userId: string; admin: boolean }
+): Promise<{ patents: number }> {
+  const allowed = (addedBy: string | null) => user.admin || addedBy === user.userId
+  if (!allowed(ownerId)) throw new ApiError(403, "Yalnızca ekleyen kişi veya admin silebilir")
+
+  const scope = { domain_id: domainId, ...(companyId && { company_id: companyId }) }
+  const [patentsResult, linksResult, domainResult] = await Promise.all([
+    supabase.from("patents").select("id, added_by, drive_file_id").match(scope),
+    supabase.from("company_domains").select("drive_folder_id").match(scope),
+    supabase.from("patent_domains").select("drive_folder_id").eq("id", domainId).single(),
+  ])
+  const patents = must(patentsResult)
+  const folders = companyId ? must(linksResult).map((l) => l.drive_folder_id) : [must(domainResult).drive_folder_id]
+  if (patents.some((p) => !allowed(p.added_by))) {
+    throw new ApiError(403, "İçinde başkalarının eklediği patentler var; yalnızca admin silebilir")
+  }
+
+  // Only the patents checked above: one added meanwhile makes the next steps fail instead of vanishing.
+  if (patents.length > 0) must(await supabase.from("patents").delete().in("id", patents.map((p) => p.id)).select("id"))
+  must(await supabase.from("patent_subdomains").delete().match(scope).select("id"))
+  must(await supabase.from("company_domains").delete().match(scope).select("company_id"))
+  if (!companyId) must(await supabase.from("patent_domains").delete().eq("id", domainId).select("id"))
+
+  // Records first: a leftover file is recoverable, a record without its file is not.
+  for (const id of [...patents.map((p) => p.drive_file_id), ...folders]) {
+    if (id) await deleteFileFromDrive(id).catch((err) => console.error(`Patent Drive cleanup failed (${id}):`, err))
+  }
+  return { patents: patents.length }
 }

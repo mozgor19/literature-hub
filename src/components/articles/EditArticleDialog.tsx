@@ -122,7 +122,7 @@ export function EditArticleDialog({ article, open, onOpenChange }: Props) {
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label>Etiketler</Label>
-              <SuggestTagsButton title={title} abstract={abstract} tags={tagList} onChange={setTagList} />
+              <SuggestTagsButton title={title} abstract={abstract} sourceUrl={sourceUrl} tags={tagList} onChange={setTagList} />
             </div>
             <TagInput value={tagList} onChange={setTagList} />
           </div>

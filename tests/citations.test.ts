@@ -36,7 +36,8 @@ describe("lookupCitation", () => {
   it("does not switch to another source during an outage", async () => {
     const urls = mockFetch(() => ({ status: 429 }))
     await expect(lookupCitation(article())).rejects.toThrow("429")
-    expect(urls).toHaveLength(1)
+    expect(urls).toHaveLength(2) // one short retry
+    expect(new Set(urls).size).toBe(1)
   })
   it("uses Crossref only when OpenAlex has no such paper", async () => {
     mockFetch((url) => url.includes("openalex")

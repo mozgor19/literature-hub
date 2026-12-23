@@ -148,6 +148,7 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 | `ALLOWED_EMAILS` | önerilir | Giriş izni listesi; boşsa herkes girebilir |
 | `AI_KEY_ENCRYPTION_SECRET` | önerilir | Kullanıcı Claude anahtarlarını şifreler |
 | `CROSSREF_CONTACT_EMAIL` | önerilir | Polite pool UA header |
+| `OPENALEX_API_KEY` | önerilir | Ücretsiz; yoksa liste sorguları IP başına ortak günlük kotayı kullanır, kod tekil kayıtlara düşer |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | opsiyonel | Service account (öncelikli Drive) |
 
 ---

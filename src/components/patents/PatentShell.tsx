@@ -21,7 +21,7 @@ export function PatentShell({ title, subtitle, back, action, isLoading, error, c
         {back && (
           <Button asChild variant="ghost" size="sm" className="-ml-2 mb-3 text-muted-foreground">
             <Link href={back.href}>
-              <ArrowLeft className="h-4 w-4 mr-1" />
+              <ArrowLeft className="h-4 w-4" />
               {back.label}
             </Link>
           </Button>

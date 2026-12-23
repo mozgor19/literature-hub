@@ -1,4 +1,4 @@
-import { cache, Suspense } from "react"
+import { Fragment, cache, Suspense } from "react"
 import { notFound } from "next/navigation"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
@@ -9,7 +9,7 @@ import { CommentSection } from "@/components/comments/CommentSection"
 import { ExternalLink, Calendar, User, FolderOpen, GitBranch, Building2 } from "lucide-react"
 import Link from "next/link"
 import { formatDate } from "@/lib/utils"
-import { buildFieldPathFlat } from "@/lib/fields"
+import { fieldAncestryFlat } from "@/lib/fields"
 import { BibtexArticleButton } from "@/components/bibtex/BibtexArticleButton"
 import { ReadStatusButton } from "@/components/articles/ReadStatusButton"
 import { BackToListLink } from "@/components/articles/BackToListLink"
@@ -54,7 +54,7 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
       ? supabase.from("article_read_status").select("status")
           .eq("user_id", session.user.id).eq("article_id", id).maybeSingle()
       : null,
-    supabase.from("fields").select("id, name, parent_id"),
+    supabase.from("fields").select("id, name, parent_id, drive_folder_id"),
   ])
 
   if (error || !article) notFound()
@@ -71,7 +71,8 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
     .map(aa => aa.author)
     .filter(Boolean) as Array<{ id: string; name: string; profile_url: string | null }>
 
-  const fieldPath = field ? buildFieldPathFlat(field.id, allFields ?? []) : "—"
+  const fieldPath = field ? fieldAncestryFlat(field.id, allFields ?? []) : []
+  const driveFolderId = fieldPath.at(-1)?.drive_folder_id
 
   return (
     <div className="max-w-3xl mx-auto space-y-8">
@@ -115,9 +116,31 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
           )}
           <span className="flex items-center gap-1">
             <FolderOpen className="h-3.5 w-3.5" />
-            {field
-              ? <Link href={`/articles?field_id=${field.id}`} className="hover:underline hover:text-foreground">{fieldPath}</Link>
-              : fieldPath}
+            {fieldPath.length === 0 && "—"}
+            {fieldPath.map((f, i) => (
+              <Fragment key={f.id}>
+                {i > 0 && "/"}
+                <Link
+                  href={`/articles?field_id=${f.id}`}
+                  title={`${f.name} alanındaki makaleler`}
+                  className="hover:underline hover:text-primary"
+                >
+                  {f.name}
+                </Link>
+              </Fragment>
+            ))}
+            {driveFolderId && (
+              <a
+                href={`https://drive.google.com/drive/folders/${driveFolderId}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Klasörü Drive'da aç"
+                aria-label="Klasörü Drive'da aç"
+                className="hover:text-primary"
+              >
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
           </span>
           {addedBy && (
             <span className="flex items-center gap-1">
@@ -160,14 +183,14 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
         <div className="flex flex-wrap gap-2 pt-1 w-full">
           <Button asChild size="sm">
             <a href={article.drive_web_link} target="_blank" rel="noopener noreferrer">
-              <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
+              <ExternalLink className="h-3.5 w-3.5" />
               Drive&apos;da Aç
             </a>
           </Button>
           {article.source_url && (
             <Button asChild size="sm" variant="outline">
               <a href={article.source_url} target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="h-3.5 w-3.5 mr-1.5" />
+                <ExternalLink className="h-3.5 w-3.5" />
                 Kaynak
               </a>
             </Button>
@@ -175,7 +198,7 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
           {article.git_repo_url && (
             <Button asChild size="sm" variant="outline">
               <a href={article.git_repo_url} target="_blank" rel="noopener noreferrer">
-                <GitBranch className="h-3.5 w-3.5 mr-1.5" />
+                <GitBranch className="h-3.5 w-3.5" />
                 Git Deposu
               </a>
             </Button>
@@ -191,7 +214,7 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
           />
           {session?.user && (
             <>
-            <ReadStatusButton articleId={article.id} initialStatus={myReadStatus} />
+            <ReadStatusButton articleId={article.id} initialStatus={myReadStatus} labelled />
             <EditArticleButton
               article={{
                 id: article.id,

@@ -20,7 +20,7 @@ export function BibtexArticleButton({ article }: { article: ArticleForBibtex }) 
   return (
     <>
       <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-        <BookMarked className="h-3.5 w-3.5 mr-1.5" />
+        <BookMarked className="h-3.5 w-3.5" />
         BibTeX
       </Button>
       <BibtexDialog

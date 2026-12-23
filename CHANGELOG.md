@@ -23,8 +23,15 @@ ve [Semantic Versioning](https://semver.org/spec/v2.0.0.html) şemasını kullan
 - **Aranabilir etiket filtresi**: kullanım sayılarıyla; tablodaki ve makale sayfasındaki etiketler tıklanabilir.
 - Etkin filtreler listenin üstünde tek tek kaldırılabiliyor; makaleden dönünce filtreler korunuyor.
 - Alanlar sayfasında makale sayıları; alan işlemleri tek menüde.
+- Patent alanını düzenleme ve silme, şirketi alandan kaldırma.
+- Yol haritası için patentlerden Claude taslağı (kaydetmeden önce düzenlenir).
+- Makale sayfasındaki alan yolu tıklanabilir; yanında Drive klasörü bağlantısı.
+- Etiket önerisi makalenin OpenAlex anahtar kelimelerini de kullanıyor; Claude anahtarı olmadan da çalışır.
 
 ### Fixed
+- **Referans listesi** OpenAlex'in ortak kotası dolduğunda da geliyor (kayıtlar tek tek, ücretsiz sorgulanıyor).
+- PDF'teki anahtar kelimeler satır sonunda kesilmiyor ("neural net-").
+- Atıf kaynağı yanıt vermediğinde hata yerine kayıtlı sayı gösteriliyor.
 - **Atıf sayısı** tam kayıttan (DOI / arXiv → OpenAlex) alınıyor ve o kayda sabitleniyor;
   30 gün boyunca değişmiyor, sonra yalnızca artabiliyor. Eski değerler kendiliğinden düzeltiliyor.
 - Otomatik etiketlerde "context (archaeology)" gibi ilgisiz kavramlar.

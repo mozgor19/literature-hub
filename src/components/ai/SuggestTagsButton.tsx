@@ -11,19 +11,20 @@ interface Tag { id: string | null; name: string }
 interface Props {
   title: string
   abstract: string
+  sourceUrl: string
   tags: Tag[]
   /** Receives the current tags plus the suggested ones; nothing is saved yet. */
   onChange: (tags: Tag[]) => void
 }
 
-/** Adds tags suggested by Claude (user's own key) for the user to review. */
-export function SuggestTagsButton({ title, abstract, tags, onChange }: Props) {
+/** Adds the paper's known keywords, and Claude's suggestions with the user's own key, for review. */
+export function SuggestTagsButton({ title, abstract, sourceUrl, tags, onChange }: Props) {
   const [busy, setBusy] = useState(false)
 
   const suggest = async () => {
     setBusy(true)
     try {
-      const suggested = await sendJson<Tag[]>("/api/ai/suggest-tags", "POST", { title, abstract })
+      const suggested = await sendJson<Tag[]>("/api/ai/suggest-tags", "POST", { title, abstract, source_url: sourceUrl })
       const present = new Set(tags.map((t) => t.name.toLowerCase()))
       const added = suggested.filter((t) => !present.has(t.name))
       if (added.length === 0) toast.info("Yeni etiket önerisi yok")

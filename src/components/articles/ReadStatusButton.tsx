@@ -12,6 +12,8 @@ import type { ReadStatus } from "@/types/database"
 interface Props {
   articleId: string
   initialStatus: ReadStatus
+  /** Show the status as text too, like the buttons around it. */
+  labelled?: boolean
 }
 
 const CYCLE: ReadStatus[] = ["unread", "reading", "read"]
@@ -34,7 +36,7 @@ const CONFIG: Record<ReadStatus, { icon: ReactNode; label: string; cls: string }
   },
 }
 
-export function ReadStatusButton({ articleId, initialStatus }: Props) {
+export function ReadStatusButton({ articleId, initialStatus, labelled }: Props) {
   const queryClient = useQueryClient()
   const [status, setStatus] = useState<ReadStatus>(initialStatus)
   const [isPending, startTransition] = useTransition()
@@ -67,14 +69,15 @@ export function ReadStatusButton({ articleId, initialStatus }: Props) {
   return (
     <Tooltip content={`${cfg.label} — durumu değiştir`}>
       <Button
-        variant="ghost"
-        size="icon"
-        className={`h-7 w-7 ${cfg.cls}`}
+        variant={labelled ? "outline" : "ghost"}
+        size={labelled ? "sm" : "icon"}
+        className={labelled ? "gap-1.5" : `h-7 w-7 ${cfg.cls}`}
         onClick={handleClick}
         disabled={isPending}
         aria-label={cfg.label}
       >
-        {cfg.icon}
+        {labelled ? <span className={cfg.cls}>{cfg.icon}</span> : cfg.icon}
+        {labelled && cfg.label}
       </Button>
     </Tooltip>
   )

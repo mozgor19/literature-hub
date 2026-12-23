@@ -10,6 +10,8 @@
  * every function returns null on failure.
  */
 
+import { doiPath, keywordTags, openAlex, type OpenAlexKeyword } from "@/lib/openalex"
+
 export type LookupSource = "crossref" | "crossref-title" | "arxiv" | "openalex" | "openalex-title"
 export type LookupFieldSource = "crossref" | "crossref-title" | "arxiv" | "openalex" | "openalex-title"
 
@@ -305,7 +307,7 @@ interface OpenAlexWork {
     landing_page_url?: string | null
     source?: { display_name?: string | null } | null
   } | null
-  keywords?: Array<{ display_name?: string | null; score?: number | null }>
+  keywords?: OpenAlexKeyword[]
 }
 
 function parseOpenAlex(work: OpenAlexWork, source: Extract<LookupSource, "openalex" | "openalex-title">): LookupResult {
@@ -331,11 +333,7 @@ function parseOpenAlex(work: OpenAlexWork, source: Extract<LookupSource, "openal
 
   const authors = authorDetails.length > 0 ? authorDetails.map((detail) => detail.name).join(", ") : null
   // Keywords describe the paper itself; OpenAlex "concepts" gave tags like "context (archaeology)".
-  const tags = uniqueTags((work.keywords ?? [])
-    .filter((keyword) => (keyword.score ?? 0) >= 0.5)
-    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-    .slice(0, 6)
-    .map((keyword) => keyword.display_name ?? ""))
+  const tags = keywordTags(work.keywords)
   const doi = work.doi ? cleanDoi(work.doi.replace(/^https?:\/\/doi\.org\//i, "")) : null
   const journal = work.primary_location?.source?.display_name?.trim() ?? null
   const sourceUrl = work.primary_location?.landing_page_url?.trim() ?? (doi ? `https://doi.org/${doi}` : null)
@@ -364,17 +362,7 @@ function parseOpenAlex(work: OpenAlexWork, source: Extract<LookupSource, "openal
   }
 }
 
-async function fetchOpenAlexWorks(params: URLSearchParams): Promise<OpenAlexWork[]> {
-  const email = process.env.CROSSREF_CONTACT_EMAIL
-  if (email && !params.has("mailto")) params.set("mailto", email)
-  const res = await fetch(`https://api.openalex.org/works?${params}`, {
-    headers: { Accept: "application/json" },
-    signal: timeout8s(),
-  })
-  if (!res.ok) return []
-  const payload = await res.json() as { results?: OpenAlexWork[] }
-  return payload.results ?? []
-}
+const OPENALEX_FIELDS = "id,doi,title,publication_year,abstract_inverted_index,authorships,primary_location,keywords"
 
 export async function lookupOpenAlexByDoi(doi: string): Promise<LookupResult | null> {
   const cacheKey = `openalex-doi:${doi}`
@@ -382,12 +370,7 @@ export async function lookupOpenAlexByDoi(doi: string): Promise<LookupResult | n
   if (cached) return cached
 
   try {
-    const params = new URLSearchParams({
-      filter: `doi:https://doi.org/${doi}`,
-      "per-page": "1",
-      select: "id,doi,title,publication_year,abstract_inverted_index,authorships,primary_location,keywords",
-    })
-    const [work] = await fetchOpenAlexWorks(params)
+    const work = await openAlex<OpenAlexWork>(doiPath(doi), { select: OPENALEX_FIELDS })
     if (!work) return null
     const result = parseOpenAlex(work, "openalex")
     setCached(cacheKey, result)
@@ -403,12 +386,8 @@ export async function lookupOpenAlexByTitle(title: string): Promise<LookupResult
   if (cached) return cached
 
   try {
-    const params = new URLSearchParams({
-      search: title,
-      "per-page": "3",
-      select: "id,doi,title,publication_year,abstract_inverted_index,authorships,primary_location,keywords",
-    })
-    const works = await fetchOpenAlexWorks(params)
+    const data = await openAlex<{ results?: OpenAlexWork[] }>("", { search: title, "per-page": "3", select: OPENALEX_FIELDS })
+    const works = data?.results ?? []
     for (const work of works) {
       if (work.title && similarity(title, work.title) >= TITLE_SEARCH_THRESHOLD) {
         const result = parseOpenAlex(work, "openalex-title")
@@ -528,7 +507,14 @@ export async function bestLookup(opts: {
     ])
     return mergeLookup(doiResult, openAlexResult)
   }
-  if (arxivId) return await lookupByArxivId(arxivId)
+  if (arxivId) {
+    // arXiv has no keywords or author profiles; OpenAlex knows the paper by its arXiv DOI.
+    const [arxivResult, openAlexResult] = await Promise.all([
+      lookupByArxivId(arxivId),
+      lookupOpenAlexByDoi(`10.48550/arXiv.${arxivId.replace(/v\d+$/, "")}`),
+    ])
+    return mergeLookup(arxivResult, openAlexResult)
+  }
 
   // Title search as last resort — only if we have a title guess
   if (titleHint && titleHint.length >= 12) {

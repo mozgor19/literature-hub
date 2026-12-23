@@ -49,6 +49,8 @@ interface HeuristicResponse {
   year: number | null
   abstract: string | null
   tags: string[]
+  /** The tags are the paper's own keyword list. */
+  tagsFromKeywords: boolean
   doi: string | null
   arxivId: string | null
   fieldSources: Partial<Record<string, "embedded" | "heuristic">>
@@ -208,7 +210,8 @@ export function AddArticleForm() {
   const triggerLookup = async (
     doi: string | null,
     arxivId: string | null,
-    titleHint: string | null
+    titleHint: string | null,
+    ownKeywords: string[] = []
   ) => {
     setLookingUp(true)
     try {
@@ -225,7 +228,12 @@ export function AddArticleForm() {
       const data = await res.json() as LookupResponse
 
       applyMetadata(
-        { ...data, authorDetails: data.authorDetails ?? [] },
+        {
+          ...data,
+          // The authors' own keywords come first; the lookup only adds to them.
+          tags: data.tags.length > 0 ? [...new Set([...ownKeywords, ...data.tags])].slice(0, 8) : [],
+          authorDetails: data.authorDetails ?? [],
+        },
         data.fieldSources,
         data.sourceUrl ?? undefined
       )
@@ -305,7 +313,8 @@ export function AddArticleForm() {
     void triggerLookup(
       heuristic?.doi ?? null,
       heuristic?.arxivId ?? null,
-      heuristic?.title ?? null
+      heuristic?.title ?? null,
+      heuristic?.tagsFromKeywords ? heuristic.tags : []
     )
   }
 
@@ -614,7 +623,7 @@ export function AddArticleForm() {
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <Label>Etiketler</Label>
-            <SuggestTagsButton title={title} abstract={abstract} tags={tags} onChange={handleTagsChange} />
+            <SuggestTagsButton title={title} abstract={abstract} sourceUrl={sourceUrl} tags={tags} onChange={handleTagsChange} />
           </div>
           <TagInput value={tags} onChange={handleTagsChange} />
         </div>

@@ -1,4 +1,5 @@
 import { ApiError } from "@/lib/api"
+import { doiPath, openAlex } from "@/lib/openalex"
 import { normalizeDoi } from "@/lib/similarity"
 
 export interface Reference {
@@ -27,11 +28,6 @@ async function getJson<T>(url: string): Promise<T | null> {
   return await res.json() as T
 }
 
-function mailto(): string {
-  const email = process.env.CROSSREF_CONTACT_EMAIL
-  return email ? `&mailto=${encodeURIComponent(email)}` : ""
-}
-
 interface OpenAlexWork {
   id: string
   title?: string | null
@@ -40,24 +36,52 @@ interface OpenAlexWork {
   authorships?: Array<{ author?: { display_name?: string | null } | null }>
 }
 
-async function fromOpenAlex(doi: string): Promise<Reference[]> {
-  const work = await getJson<{ referenced_works?: string[] }>(
-    `https://api.openalex.org/works/doi:${encodeURIComponent(doi)}?select=referenced_works${mailto()}`
-  )
+const WORK_FIELDS = "id,title,doi,publication_year,authorships"
+const PARALLEL = 10
+const CACHE = { revalidate: 30 * DAY }
+
+/** Details of the referenced works, in one list query if possible, otherwise one free request each. */
+async function fetchWorks(ids: string[]): Promise<OpenAlexWork[]> {
+  try {
+    const batches: string[][] = []
+    for (let i = 0; i < ids.length; i += 50) batches.push(ids.slice(i, i + 50))
+    const pages = await Promise.all(batches.map((batch) => openAlex<{ results?: OpenAlexWork[] }>(
+      "", { filter: `openalex:${batch.join("|")}`, "per-page": "50", select: WORK_FIELDS }, { ...CACHE, retry: false }
+    )))
+    return pages.flatMap((page) => page?.results ?? [])
+  } catch (err) {
+    console.warn("Reference batch failed, fetching one by one:", String(err))
+  }
+
+  const works: OpenAlexWork[] = []
+  let failure: unknown
+  for (let i = 0; i < ids.length; i += PARALLEL) {
+    const results = await Promise.allSettled(ids.slice(i, i + PARALLEL).map((id) =>
+      openAlex<OpenAlexWork>(`/${id}`, { select: WORK_FIELDS }, CACHE)))
+    for (const [j, result] of results.entries()) {
+      if (result.status === "fulfilled" && result.value) works.push(result.value)
+      else if (result.status === "rejected") {
+        failure = result.reason
+        // Keep the entry, so that the list doesn't silently get shorter.
+        const id = ids[i + j]
+        works.push({ id: `https://openalex.org/${id}`, title: `OpenAlex kaydı ${id}` })
+      }
+    }
+    if (results.every((r) => r.status === "rejected")) throw failure
+  }
+  return works
+}
+
+/** `path`: the paper's record, see doiPath. */
+async function fromOpenAlex(path: string): Promise<Reference[]> {
+  const work = await openAlex<{ referenced_works?: string[] }>(path, { select: "referenced_works" }, CACHE)
   const ids = (work?.referenced_works ?? [])
     .map((id) => id.split("/").pop() ?? "")
     .filter((id) => /^W\d+$/.test(id))
     .slice(0, MAX_REFERENCES)
   if (ids.length === 0) return []
 
-  const batches: string[][] = []
-  for (let i = 0; i < ids.length; i += 50) batches.push(ids.slice(i, i + 50))
-  const pages = await Promise.all(batches.map((batch) =>
-    getJson<{ results?: OpenAlexWork[] }>(
-      `https://api.openalex.org/works?filter=openalex:${batch.join("|")}&per-page=50&select=id,title,doi,publication_year,authorships${mailto()}`
-    )
-  ))
-  return pages.flatMap((page) => page?.results ?? [])
+  return (await fetchWorks(ids))
     .filter((ref) => ref.title)
     .map((ref) => {
       const names = (ref.authorships ?? []).map((a) => a.author?.display_name).filter(Boolean)
@@ -99,18 +123,57 @@ async function fromCrossref(doi: string): Promise<Reference[]> {
   })
 }
 
-/** The reference list of a paper: OpenAlex first, Crossref when it has none. */
-export async function fetchReferences(doi: string): Promise<Reference[]> {
+interface ScholarReference {
+  title?: string | null
+  year?: number | null
+  authors?: Array<{ name?: string | null }>
+  externalIds?: { DOI?: string; ArXiv?: string } | null
+  url?: string | null
+}
+
+async function fromSemanticScholar(doi: string): Promise<Reference[]> {
+  const data = await getJson<{ data?: Array<{ citedPaper?: ScholarReference | null }> | null }>(
+    `https://api.semanticscholar.org/graph/v1/paper/${encodeURIComponent(`DOI:${doi}`)}/references` +
+    `?fields=title,year,authors,externalIds,url&limit=${MAX_REFERENCES}`
+  )
+  return (data?.data ?? []).flatMap(({ citedPaper: ref }) => {
+    if (!ref?.title) return []
+    const names = (ref.authors ?? []).map((a) => a.name).filter(Boolean)
+    const refDoi = ref.externalIds?.DOI
+    return [{
+      title: ref.title,
+      authors: names.length > 3 ? `${names.slice(0, 3).join(", ")} vd.` : names.join(", ") || null,
+      year: ref.year ?? null,
+      doi: refDoi?.toLowerCase() ?? null,
+      url: refDoi
+        ? `https://doi.org/${refDoi}`
+        : ref.externalIds?.ArXiv ? `https://arxiv.org/abs/${ref.externalIds.ArXiv}` : ref.url ?? null,
+    }]
+  })
+}
+
+/**
+ * The reference list of a paper from the first service that has one.
+ * `workId` is its OpenAlex record, if already known from the citation count.
+ */
+export async function fetchReferences({ doi, workId }: { doi: string | null; workId: string | null }): Promise<Reference[]> {
+  const path = workId ? `/${workId}` : doi && doiPath(doi)
+  const sources = [
+    path && (() => fromOpenAlex(path)),
+    doi && (() => fromCrossref(doi)),
+    doi && (() => fromSemanticScholar(doi)),
+  ]
   let failed = false
-  for (const source of [fromOpenAlex, fromCrossref]) {
+  for (const source of sources) {
+    if (!source) continue
     try {
-      const references = await source(doi)
+      const references = await source()
       if (references.length > 0) return references
     } catch (err) {
       failed = true
       console.error("Reference lookup failed:", err)
     }
   }
-  if (failed) throw new ApiError(502, "Referans servislerine ulaşılamadı, biraz sonra tekrar deneyin")
+  if (failed) throw new ApiError(502, "Referans listesi şu an alınamadı, biraz sonra tekrar deneyin")
   return []
 }

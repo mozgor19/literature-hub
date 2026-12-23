@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase"
 import { extractArxivId, extractDoi } from "@/lib/identifiers"
+import { doiPath, openAlex } from "@/lib/openalex"
 import { normalizeTitle } from "@/lib/similarity"
 
 /**
@@ -28,35 +29,25 @@ const DAY = 24 * 60 * 60 * 1000
 export const CITATION_MAX_AGE = 30 * DAY
 const PINNED = /^(openalex|crossref):(.+)$/
 
-/** Null means "no such record"; an outage throws, so it is never taken for a missing paper. */
-async function getJson<T>(url: string): Promise<T | null> {
-  const res = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000) })
-  if (res.status === 404) return null
-  if (!res.ok) throw new Error(`${new URL(url).hostname} answered ${res.status}`)
-  return await res.json() as T
-}
-
 interface OpenAlexWork { id: string; title?: string | null; cited_by_count?: number; publication_year?: number | null }
-
-function openAlexUrl(path: string, params: Record<string, string>): string {
-  const mailto = process.env.CROSSREF_CONTACT_EMAIL
-  return `https://api.openalex.org/works${path}?${new URLSearchParams({ ...params, ...(mailto && { mailto }) })}`
-}
 
 function fromWork(work: OpenAlexWork | null): Citation | null {
   const id = work?.id.split("/").pop()
   return id && typeof work?.cited_by_count === "number" ? { count: work.cited_by_count, source: `openalex:${id}` } : null
 }
 
-async function openAlexRecord(id: string): Promise<Citation | null> {
-  return fromWork(await getJson<OpenAlexWork>(openAlexUrl(`/${id}`, { select: "id,cited_by_count" })))
+async function openAlexRecord(path: string): Promise<Citation | null> {
+  return fromWork(await openAlex<OpenAlexWork>(path, { select: "id,cited_by_count" }))
 }
 
 async function crossrefRecord(doi: string): Promise<Citation | null> {
-  const data = await getJson<{ message?: { "is-referenced-by-count"?: number } }>(
-    `https://api.crossref.org/works/${encodeURIComponent(doi)}`
-  )
-  const count = data?.message?.["is-referenced-by-count"]
+  const res = await fetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, {
+    headers: { Accept: "application/json" }, signal: AbortSignal.timeout(8000),
+  })
+  if (res.status === 404) return null
+  if (!res.ok) throw new Error(`Crossref answered ${res.status}`)
+  const data = await res.json() as { message?: { "is-referenced-by-count"?: number } }
+  const count = data.message?.["is-referenced-by-count"]
   return typeof count === "number" ? { count, source: `crossref:${doi}` } : null
 }
 
@@ -73,22 +64,22 @@ async function openAlexByTitle(title: string, year: number | null): Promise<Cita
   // Commas, colons and pipes are filter syntax in OpenAlex.
   const words = title.replace(/[^\p{L}\p{N}\s-]/gu, " ").replace(/\s+/g, " ").trim()
   if (words.length < 12) return null
-  const data = await getJson<{ results?: OpenAlexWork[] }>(openAlexUrl("", {
+  const data = await openAlex<{ results?: OpenAlexWork[] }>("", {
     filter: `title.search:${words}`, "per-page": "25", select: "id,title,cited_by_count,publication_year",
-  }))
+  })
   return fromWork(pickByTitle(data?.results ?? [], title, year))
 }
 
 /** The count from the pinned record, or from the record this article resolves to. */
 export async function lookupCitation(article: CitedArticle): Promise<Citation | null> {
   const [, source, record] = article.citation_count_source?.match(PINNED) ?? []
-  if (source === "openalex") return openAlexRecord(record)
+  if (source === "openalex") return openAlexRecord(`/${record}`)
   if (source === "crossref") return crossrefRecord(record)
 
   const arxivId = extractArxivId(article.source_url)
   const doi = extractDoi(article.source_url) ?? (arxivId && `10.48550/arXiv.${arxivId}`)
   if (!doi) return openAlexByTitle(article.title, article.year)
-  return await openAlexRecord(`doi:${encodeURIComponent(doi)}`) ?? await crossrefRecord(doi)
+  return await openAlexRecord(doiPath(doi)) ?? await crossrefRecord(doi)
 }
 
 /** True when the count is missing, comes from an unpinned lookup, or is old. */

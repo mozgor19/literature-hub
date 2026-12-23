@@ -1,9 +1,10 @@
 "use client"
 
 import { useState } from "react"
+import { useRouter } from "next/navigation"
 import { useSession } from "next-auth/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { ChevronDown, ChevronUp, ExternalLink, FileText, FolderInput, Pencil, Plus, Trash2 } from "lucide-react"
+import { ChevronDown, ChevronUp, ExternalLink, FileText, FolderInput, Loader2, Pencil, Plus, Sparkles, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -18,14 +19,14 @@ import { CompanyLogo } from "./PatentCompanies"
 import { EmptyState, PatentShell } from "./PatentShell"
 
 interface CompanyDetail {
-  company: Pick<PatentCompanyRow, "id" | "name" | "slug" | "logo_url" | "summary" | "roadmap_content">
+  company: Pick<PatentCompanyRow, "id" | "name" | "slug" | "logo_url" | "summary" | "roadmap_content" | "created_by">
   domain: { id: string; name: string; slug: string }
   subdomains: Array<Pick<PatentSubdomainRow, "id" | "name" | "description" | "created_by">>
   patents: PatentRow[]
 }
 
 type OpenDialog =
-  | { type: "company" } | { type: "roadmap" } | { type: "subdomain" } | { type: "rename"; id: string; name: string }
+  | { type: "company" } | { type: "roadmap"; draft?: string } | { type: "subdomain" } | { type: "rename"; id: string; name: string }
   | { type: "add" } | { type: "edit" | "move"; patent: PatentRow }
 
 const LONG_ROADMAP = 1200
@@ -33,8 +34,10 @@ const UNGROUPED = "ungrouped"
 
 export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string; companySlug: string }) {
   const queryClient = useQueryClient()
+  const router = useRouter()
   const { data: session } = useSession()
   const [dialog, setDialog] = useState<OpenDialog | null>(null)
+  const [drafting, setDrafting] = useState(false)
   const [expanded, setExpanded] = useState(false)
   const [group, setGroup] = useState("")
   const [q, setQ] = useState("")
@@ -59,6 +62,33 @@ export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string;
       await refresh()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Silinemedi")
+    }
+  }
+
+  const draftRoadmap = async () => {
+    setDrafting(true)
+    try {
+      const { draft } = await sendJson<{ draft: string }>(`/api/patents/companies/${companySlug}/roadmap-draft`, "POST")
+      setDialog({ type: "roadmap", draft })
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Taslak hazırlanamadı")
+    } finally {
+      setDrafting(false)
+    }
+  }
+
+  const removeCompany = async () => {
+    const contents = patents.length > 0 ? ` ${patents.length} patent Drive klasörüyle birlikte kalıcı olarak silinecek.` : ""
+    if (!confirm(`"${company!.name}" bu alandan kaldırılsın mı?${contents} Yol haritası yazısı saklanır.`)) return
+    try {
+      await sendJson(`/api/patents/companies/${companySlug}?domain=${encodeURIComponent(domainSlug)}`, "DELETE")
+      toast.success("Şirket bu alandan kaldırıldı")
+      // Only mark as stale: this page's own record is gone, the next page refetches.
+      await Promise.all(["patents", "project"].map((key) =>
+        queryClient.invalidateQueries({ queryKey: [key], refetchType: "none" })))
+      router.replace(`/patents/${domainSlug}`)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Kaldırılamadı")
     }
   }
 
@@ -118,8 +148,10 @@ export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string;
         { name: "summary", label: "Kısa açıklama", type: "textarea", initial: company?.summary },
         { name: "logo_url", label: "Logo bağlantısı", type: "url", initial: company?.logo_url, placeholder: "https://…" },
       ] }
-      case "roadmap": return { title: "Yol Haritası Makalesi", description: "Markdown ve $LaTeX$ desteklenir.", fields: [
-        { name: "roadmap_content", label: "Metin", type: "textarea", rows: 16, initial: company?.roadmap_content },
+      case "roadmap": return { title: "Yol Haritası Makalesi", description: d.draft
+        ? "Claude'un patentlerden hazırladığı taslak. Kontrol edip düzenleyin; Kaydet'e basana kadar yayımlanmaz."
+        : "Markdown ve $LaTeX$ desteklenir.", fields: [
+        { name: "roadmap_content", label: "Metin", type: "textarea", rows: 16, initial: d.draft ?? company?.roadmap_content },
       ] }
       case "subdomain": return { title: "Yeni Alt Alan", fields: [{ name: "name", label: "Alt alan adı", required: true, placeholder: "Örn: Lidar" }] }
       case "rename": return { title: "Alt Alanı Yeniden Adlandır", fields: [{ name: "name", label: "Alt alan adı", required: true, initial: d.name }] }
@@ -143,6 +175,16 @@ export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string;
             <Pencil className="h-3.5 w-3.5" />
             Düzenle
           </Button>
+          {canManage(company.created_by) && (
+            <Tooltip content="Bu alandan kaldır">
+              <Button
+                size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                aria-label="Şirketi bu alandan kaldır" onClick={removeCompany}
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </Tooltip>
+          )}
         </div>
       )}
     >
@@ -168,7 +210,22 @@ export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string;
               </Button>
             )}
           </>
-        ) : <p className="text-sm text-muted-foreground">Yol haritası makalesi henüz yazılmadı.</p>}
+        ) : (
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Bu yazı otomatik gelmez, ekipten biri yazar: şirket hangi teknolojilere yöneliyor, patentleri neyi gösteriyor?
+              {patents.length > 0
+                ? " Sıfırdan başlamak istemezseniz Claude, buradaki patentlerden bir taslak hazırlayabilir."
+                : " Önce patent eklerseniz Claude bunlardan bir taslak da hazırlayabilir."}
+            </p>
+            {patents.length > 0 && (
+              <Button size="sm" variant="outline" className="gap-1.5" onClick={draftRoadmap} disabled={drafting}>
+                {drafting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                {drafting ? "Taslak hazırlanıyor…" : "Claude ile taslak hazırla"}
+              </Button>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Patents by sub-domain */}
@@ -177,9 +234,9 @@ export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string;
           <h2 className="text-lg font-semibold">Patentler ({patents.length})</h2>
           <div className="flex gap-2">
             <Button size="sm" variant="outline" onClick={() => setDialog({ type: "subdomain" })}>
-              <Plus className="h-4 w-4 mr-1" />Alt Alan
+              <Plus className="h-4 w-4" />Alt Alan
             </Button>
-            <Button size="sm" onClick={() => setDialog({ type: "add" })}><Plus className="h-4 w-4 mr-1" />Patent</Button>
+            <Button size="sm" onClick={() => setDialog({ type: "add" })}><Plus className="h-4 w-4" />Patent</Button>
           </div>
         </div>
         {groups.length > 0 && (

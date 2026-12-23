@@ -36,7 +36,7 @@ export function CitationRefreshButton({ articleId, citationCount, source, update
       const res = await fetch(`/api/articles/${articleId}/citation`, { method: "POST" })
       const data = await res.json() as { citation_count?: number; citation_count_source?: string; error?: string }
       if (!res.ok) {
-        toast.error(data.error ?? "Atıf sayısı alınamadı")
+        toast.info(data.error ?? "Atıf sayısı alınamadı")
         return
       }
       toast.success(data.citation_count === count ? "Atıf sayısı güncel" : "Atıf sayısı güncellendi")

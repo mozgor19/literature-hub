@@ -7,9 +7,10 @@ import { Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { FormDialog } from "@/components/ui/form-dialog"
 import { fetchJson, sendJson } from "@/lib/fetch-json"
+import { DomainMenu } from "./DomainMenu"
 import { EmptyState, PatentShell } from "./PatentShell"
 
-interface Domain { id: string; name: string; slug: string; description: string | null; company_count: number; patent_count: number }
+interface Domain { id: string; name: string; slug: string; description: string | null; created_by: string | null; company_count: number; patent_count: number }
 
 export function PatentDomains() {
   const queryClient = useQueryClient()
@@ -23,16 +24,21 @@ export function PatentDomains() {
     <PatentShell
       title="Patentler" subtitle="Faaliyet alanlarına göre şirketler, yol haritaları ve patentleri"
       isLoading={isLoading} error={error}
-      action={<Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4 mr-1" />Yeni Alan</Button>}
+      action={<Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />Yeni Alan</Button>}
     >
       {domains.length === 0 ? <EmptyState>Henüz patent alanı yok. İlk alanı ekleyin.</EmptyState> : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {domains.map((d) => (
-            <Link key={d.id} href={`/patents/${d.slug}`} className="rounded-xl border bg-card p-4 space-y-1 hover:bg-accent/30 transition-colors">
-              <h2 className="font-semibold">{d.name}</h2>
-              {d.description && <p className="text-sm text-muted-foreground line-clamp-2">{d.description}</p>}
-              <p className="text-xs text-muted-foreground pt-1">{d.company_count} şirket · {d.patent_count} patent</p>
-            </Link>
+            <div key={d.id} className="relative">
+              <Link href={`/patents/${d.slug}`} className="block h-full rounded-xl border bg-card p-4 space-y-1 hover:bg-accent/30 transition-colors">
+                <h2 className="font-semibold pr-8">{d.name}</h2>
+                {d.description && <p className="text-sm text-muted-foreground line-clamp-2">{d.description}</p>}
+                <p className="text-xs text-muted-foreground pt-1">{d.company_count} şirket · {d.patent_count} patent</p>
+              </Link>
+              <div className="absolute right-2 top-2.5">
+                <DomainMenu domain={d} companyCount={d.company_count} patentCount={d.patent_count} />
+              </div>
+            </div>
           ))}
         </div>
       )}

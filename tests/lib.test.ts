@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { decryptKey, encryptKey } from "@/lib/ai"
-import { fieldAncestry, flattenFields } from "@/lib/fields"
+import { fieldAncestry, fieldAncestryFlat, flattenFields } from "@/lib/fields"
+import { keywordTags } from "@/lib/openalex"
+import { extractKeywords } from "@/lib/pdf-metadata"
 import { extractArxivId, extractDoi } from "@/lib/identifiers"
 import { patentFields, slugify } from "@/lib/patents"
 import { ilikeAny } from "@/lib/postgrest"
@@ -63,5 +65,30 @@ describe("field tree", () => {
     expect(fieldAncestry("c", tree)).toEqual(["a", "b", "c"])
     expect(fieldAncestry("x", tree)).toEqual([])
     expect(flattenFields(tree).map((f) => f.id)).toEqual(["a", "b", "c", "d"])
+  })
+})
+
+describe("keywords", () => {
+  it("reads a list that spans lines and joins split words", () => {
+    const text = "Abstract\nSome text.\nKeywords: deep reinforcement learning, swarm systems, mean embeddings, neural net-\nworks, multi-agent\nsystems\n1. Introduction\nReinforcement learning, as"
+    expect(extractKeywords(text)).toEqual([
+      "deep reinforcement learning", "swarm systems", "mean embeddings", "neural networks", "multi-agent systems",
+    ])
+    expect(extractKeywords("No list in this paper.")).toEqual([])
+  })
+  it("keeps only relevant OpenAlex keywords, best first", () => {
+    expect(keywordTags([
+      { display_name: "Archaeology", score: 0.2 }, { display_name: "Swarm", score: 0.6 }, { display_name: "Robotics", score: 0.9 },
+    ])).toEqual(["robotics", "swarm"])
+    expect(keywordTags(undefined)).toEqual([])
+  })
+})
+
+describe("field path", () => {
+  it("runs from the top field to the given one and survives a cycle", () => {
+    const flat = [{ id: "a", name: "A", parent_id: null }, { id: "b", name: "B", parent_id: "a" }]
+    expect(fieldAncestryFlat("b", flat).map((f) => f.name)).toEqual(["A", "B"])
+    const cycle = [{ id: "a", name: "A", parent_id: "b" }, { id: "b", name: "B", parent_id: "a" }]
+    expect(fieldAncestryFlat("b", cycle)).toHaveLength(2)
   })
 })

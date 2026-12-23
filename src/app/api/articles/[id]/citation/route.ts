@@ -11,20 +11,21 @@ export const POST = route<{ id: string }>(async ({ params: { id } }) => {
     .eq("id", id)
     .single())
 
-  if (article.citation_count !== null && !isCitationStale(article)) {
-    return NextResponse.json({
-      citation_count: article.citation_count,
-      citation_count_source: article.citation_count_source,
-      citation_count_updated_at: article.citation_count_updated_at,
-    })
+  const stored = {
+    citation_count: article.citation_count,
+    citation_count_source: article.citation_count_source,
+    citation_count_updated_at: article.citation_count_updated_at,
   }
+  if (stored.citation_count !== null && !isCitationStale(article)) return NextResponse.json(stored)
 
   let result
   try {
     result = await refreshCitation(article)
   } catch (err) {
     console.error("Citation lookup failed:", err)
-    throw new ApiError(502, "Atıf kaynağı şu an yanıt vermiyor; mevcut değer korundu. Biraz sonra tekrar deneyin.")
+    // A known count stays valid; the next visit to the list tries again.
+    if (stored.citation_count !== null) return NextResponse.json(stored)
+    throw new ApiError(502, "Atıf sayısı henüz alınamadı, kısa süre sonra kendiliğinden yeniden denenecek")
   }
   if (result.citation_count === null) {
     throw new ApiError(404, "Bu makale atıf veritabanında bulunamadı. Kaynak bağlantısına DOI eklemeyi deneyin.")

@@ -52,6 +52,8 @@ function actionLabel(entry: LogEntry): string {
     case "patent_move":
       return `Patent farklı alt alana taşındı: "${(old.title as string) ?? "—"}"`
     case "patent_delete":
+      if (old.scope === "domain") return `Patent alanı silindi: "${old.domain}" (${old.patents} patent)`
+      if (old.scope === "company") return `Şirket "${old.domain}" patent alanından kaldırıldı: "${old.company}" (${old.patents} patent)`
       return `Patent silindi: "${(old.title as string) ?? "—"}"`
     default:
       return entry.action_type

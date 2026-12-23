@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { supabase } from "@/lib/supabase"
 import { ApiError, jsonBody, must, route, text } from "@/lib/api"
+import { removePatentScope } from "@/lib/patents"
 import { httpUrl } from "@/lib/url"
 
 type Params = { slug: string }
@@ -11,7 +12,7 @@ export const GET = route<Params>(async ({ request, params: { slug } }) => {
   const [domainResult, companyResult] = await Promise.all([
     supabase.from("patent_domains").select("id, name, slug").eq("slug", domainSlug).single(),
     supabase.from("patent_companies")
-      .select("id, name, slug, logo_url, summary, roadmap_content, updated_at").eq("slug", slug).single(),
+      .select("id, name, slug, logo_url, summary, roadmap_content, created_by, updated_at").eq("slug", slug).single(),
   ])
   const domain = must(domainResult)
   const company = must(companyResult)
@@ -42,5 +43,23 @@ export const PATCH = route<Params>(async ({ request, params: { slug } }) => {
       updated_at: new Date().toISOString(),
     })
     .eq("slug", slug).select("id").single())
+  return NextResponse.json({ ok: true })
+})
+
+// DELETE ?domain=<slug> — remove the company and its patents from one domain.
+export const DELETE = route<Params>(async ({ request, params: { slug }, userId, admin }) => {
+  const domainSlug = new URL(request.url).searchParams.get("domain") ?? ""
+  const [domainResult, companyResult] = await Promise.all([
+    supabase.from("patent_domains").select("id, name").eq("slug", domainSlug).single(),
+    supabase.from("patent_companies").select("id, name, created_by").eq("slug", slug).single(),
+  ])
+  const [domain, company] = [must(domainResult), must(companyResult)]
+  const removed = await removePatentScope(
+    { domainId: domain.id, companyId: company.id }, company.created_by, { userId, admin }
+  )
+  await supabase.from("activity_log").insert({
+    action_type: "patent_delete", actor_id: userId,
+    old_value: { scope: "company", company: company.name, domain: domain.name, ...removed }, new_value: {},
+  })
   return NextResponse.json({ ok: true })
 })

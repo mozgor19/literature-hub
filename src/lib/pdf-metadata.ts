@@ -10,6 +10,7 @@ export interface HeuristicResult {
   year: number | null
   abstract: string | null
   tags: string[]
+  tagsFromKeywords: boolean
   doi: string | null
   arxivId: string | null
   /** Sources map: which extraction method produced each filled field */
@@ -228,20 +229,36 @@ const GENERIC_WORDS = new Set([
   "that", "their", "these", "this", "using", "various", "with", "work",
 ])
 
+/** The paper's own "Keywords" / "Index Terms" list, which often spans several lines. */
+export function extractKeywords(text: string): string[] {
+  const match = text.match(/(?:^|\n)\s*(?:key\s?words(?: and phrases)?|index terms)\b[\s:.—–-]*([\s\S]{10,800})/i)
+  if (!match) return []
+
+  const lines = match[1].split("\n").map((line) => line.trim())
+  let list = lines[0]
+  for (const line of lines.slice(1)) {
+    // The list goes on only after a separator or a split word, or with a lower-case line.
+    if (/-$/.test(list) && /^\p{Ll}/u.test(line)) list = list.slice(0, -1) + line
+    else if (line && (/[,;]$/.test(list) || (/^\p{Ll}/u.test(line) && !/\.$/.test(list)))) list += ` ${line}`
+    else break
+  }
+  const keywords: string[] = []
+  for (const part of list.split(/[,;|•·]/)) {
+    const keyword = part.trim().toLowerCase().replace(/\s+/g, " ").replace(/\.$/, "")
+    if (keyword.length > 50) break // running text: the list has ended
+    if (keyword.length >= 3 && !/^\d+$/.test(keyword)) keywords.push(keyword)
+  }
+  return [...new Set(keywords)].slice(0, 8)
+}
+
 function deriveTags(title: string | null, abstract: string | null, fullText: string): {
   tags: string[]
   source: FieldSource
+  /** True for the paper's own keyword list, false for frequent words. */
+  fromKeywords: boolean
 } {
-  // First choice: explicit keywords section
-  const kwMatch = fullText.match(/(?:keywords?|index terms?)[\s:—–-]+([^\n]{10,300})/i)
-  if (kwMatch?.[1]) {
-    const kws = kwMatch[1]
-      .split(/[,;|•·]/)
-      .map(k => k.trim().toLowerCase().replace(/\s+/g, " "))
-      .filter(k => k.length >= 3 && k.length <= 50 && !/^\d+$/.test(k))
-      .slice(0, 8)
-    if (kws.length >= 2) return { tags: kws, source: "heuristic" }
-  }
+  const keywords = extractKeywords(fullText)
+  if (keywords.length >= 2) return { tags: keywords, source: "heuristic", fromKeywords: true }
 
   // Fallback: significant bigrams + single nouns from title + abstract
   const corpus = `${title ?? ""} ${abstract ?? ""}`
@@ -249,7 +266,7 @@ function deriveTags(title: string | null, abstract: string | null, fullText: str
     .replace(/[^a-z0-9\s-]/g, " ")
     .trim()
 
-  if (!corpus) return { tags: [], source: "heuristic" }
+  if (!corpus) return { tags: [], source: "heuristic", fromKeywords: false }
 
   const words = corpus.split(/\s+/).filter(w => w.length >= 4 && !GENERIC_WORDS.has(w))
   const counts = new Map<string, number>()
@@ -262,7 +279,7 @@ function deriveTags(title: string | null, abstract: string | null, fullText: str
     .slice(0, 5)
     .map(([w]) => w)
 
-  return { tags, source: "heuristic" }
+  return { tags, source: "heuristic", fromKeywords: false }
 }
 
 // ─── Main entry point ─────────────────────────────────────────────────────────
@@ -276,7 +293,7 @@ export async function extractPdfHeuristics(data: Uint8Array): Promise<HeuristicR
     // Scanned / corrupted PDF — return empty result
     return {
       title: null, authors: null, year: null, abstract: null,
-      tags: [], doi: null, arxivId: null, fieldSources: {},
+      tags: [], tagsFromKeywords: false, doi: null, arxivId: null, fieldSources: {},
     }
   }
 
@@ -314,6 +331,7 @@ export async function extractPdfHeuristics(data: Uint8Array): Promise<HeuristicR
     year: yearResult.year,
     abstract,
     tags: tagsResult.tags,
+    tagsFromKeywords: tagsResult.fromKeywords,
     doi,
     arxivId,
     fieldSources,

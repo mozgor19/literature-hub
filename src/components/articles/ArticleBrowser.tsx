@@ -98,7 +98,7 @@ export function ArticleBrowser() {
               {exportingBibtex ? (
                 <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
               ) : (
-                <BookMarked className="h-4 w-4 mr-1.5" />
+                <BookMarked className="h-4 w-4" />
               )}
               BibTeX Dışa Aktar
             </Button>

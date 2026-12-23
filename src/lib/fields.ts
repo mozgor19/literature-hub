@@ -15,16 +15,14 @@ export function buildFieldPath(id: string, nodes: FieldWithChildren[]): string {
   return walk(nodes, []) ?? ""
 }
 
-/** Build the breadcrumb path from a flat field list (for server components). */
-export function buildFieldPathFlat(id: string, flat: FlatField[]): string {
-  const byId = Object.fromEntries(flat.map((f) => [f.id, f]))
-  const parts: string[] = []
-  let curr: FlatField | undefined = byId[id]
-  while (curr) {
-    parts.unshift(curr.name)
-    curr = curr.parent_id ? byId[curr.parent_id] : undefined
+/** The fields from the root down to the given one, from a flat list (for server components). */
+export function fieldAncestryFlat<T extends FlatField>(id: string, flat: T[]): T[] {
+  const byId = new Map(flat.map((f) => [f.id, f]))
+  const path: T[] = []
+  for (let curr = byId.get(id); curr && !path.includes(curr); curr = curr.parent_id ? byId.get(curr.parent_id) : undefined) {
+    path.unshift(curr)
   }
-  return parts.length > 0 ? parts.join(" / ") : "—"
+  return path
 }
 
 /** Flatten the field tree into indented labels (for dropdown options). */

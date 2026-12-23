@@ -42,7 +42,7 @@ export function ReferencesSection({ articleId }: { articleId: string }) {
         </p>
       )}
       {open && !isFetching && !error && references.length === 0 && (
-        <p className="text-sm text-muted-foreground">OpenAlex ve Crossref&apos;te bu makale için referans listesi bulunamadı.</p>
+        <p className="text-sm text-muted-foreground">Bu makale için yayımlanmış bir referans listesi bulunamadı.</p>
       )}
       {open && references.length > 0 && (
         <ol className="list-decimal space-y-2 pl-6 text-sm marker:text-muted-foreground">
