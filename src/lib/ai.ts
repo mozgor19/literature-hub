@@ -10,7 +10,12 @@ export interface AskOptions {
   system: string
   messages: AiMessage[]
   effort?: "low" | "medium"
+  /** Sent along with the first message; only for clients with `readsPdf`. */
+  pdf?: Buffer
+  timeoutMs?: number
 }
+
+export const DEFAULT_TIMEOUT = 55_000
 
 /** A piece of the answer, or the reason it ended early. */
 type Chunk = { text: string; stop?: never } | { stop: "refused" | "length"; text?: never }
@@ -18,6 +23,7 @@ type Chunk = { text: string; stop?: never } | { stop: "refused" | "length"; text
 /** One provider with one user's key. Failures are thrown as ApiError where possible. */
 export interface AiClient {
   label: string
+  readsPdf: boolean
   stream(options: AskOptions, signal: AbortSignal): AsyncGenerator<Chunk>
   /** Names of the usable models. A free request, so it also checks the key. */
   models(): Promise<string[]>
@@ -44,21 +50,32 @@ function claudeError(err: unknown): unknown {
 
 function claudeClient(apiKey: string, model: string): AiClient {
   // With an explicit key the SDK never reads credentials from the server's environment.
-  const client = new Anthropic({ apiKey, maxRetries: 1, timeout: 55_000 })
+  const client = new Anthropic({ apiKey, maxRetries: 1, timeout: DEFAULT_TIMEOUT })
   return {
     label: PROVIDERS.claude.label,
+    readsPdf: true,
 
-    async *stream({ system, messages, effort = "medium" }, signal) {
+    async *stream({ system, messages, effort = "medium", pdf, timeoutMs = DEFAULT_TIMEOUT }, signal) {
       try {
         const stream = client.beta.messages.stream({
           model,
           max_tokens: 16_000,
           output_config: { effort },
-          system,
-          messages,
+          // Cached for a few minutes: follow-up questions about a long paper cost a tenth.
+          system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
+          messages: messages.map((message, i) => i > 0 || !pdf ? message : {
+            role: message.role,
+            content: [
+              {
+                type: "document" as const, cache_control: { type: "ephemeral" as const },
+                source: { type: "base64" as const, media_type: "application/pdf" as const, data: pdf.toString("base64") },
+              },
+              { type: "text" as const, text: message.content },
+            ],
+          }),
           // If the model's safety classifier declines, the API retries on another model (not offered for Haiku).
           ...(!model.includes("haiku") && { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
-        }, { signal })
+        }, { signal, timeout: timeoutMs })
         for await (const event of stream) {
           if (event.type === "content_block_delta" && event.delta.type === "text_delta") yield { text: event.delta.text }
           if (event.type === "message_delta" && event.delta.stop_reason === "refusal") yield { stop: "refused" }
@@ -174,6 +191,6 @@ export async function streamText(
     },
   })
   return new Response(body, {
-    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-AI-Provider": client.label },
   })
 }

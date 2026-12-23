@@ -2,7 +2,7 @@ import { supabase } from "@/lib/supabase"
 import { ApiError, jsonBody, must, route, text } from "@/lib/api"
 import { streamText, userAiClient } from "@/lib/ai"
 
-export const maxDuration = 60
+export const maxDuration = 300
 
 // POST { body } — posts the question to the project chat, streams the AI's
 // answer and stores it there too. Uses the asker's own API key.
@@ -40,6 +40,7 @@ export const POST = route<{ id: string }>(async ({ request, params: { id }, user
     .join("\n\n")
 
   return streamText(client, {
+    timeoutMs: 280_000,
     system:
       "Bir araştırma ekibinin proje sohbetindeki asistansın: makale özeti, kod, tasarım ve test dokümanı " +
       "yazımında yardım edersin. Soranın dilinde, öz yanıt ver. Markdown ve $...$ ile LaTeX kullanabilirsin.\n" +

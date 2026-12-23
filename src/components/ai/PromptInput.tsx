@@ -1,8 +1,10 @@
 "use client"
 
 import { useState } from "react"
+import { useIsMutating } from "@tanstack/react-query"
 import { Loader2, Send, Sparkles } from "lucide-react"
 import { toast } from "sonner"
+import { AI_PICK, AiPicker } from "@/components/ai/AiPicker"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { sendJson } from "@/lib/fetch-json"
@@ -19,7 +21,9 @@ interface Props {
 }
 
 /** Chat input with ready-made prompts and one-click prompt improvement. */
-export function PromptInput({ templates, placeholder, busy, onAsk, onPost }: Props) {
+export function PromptInput({ templates, placeholder, busy: answering, onAsk, onPost }: Props) {
+  const picking = useIsMutating({ mutationKey: AI_PICK }) > 0
+  const busy = answering || picking
   const [text, setText] = useState("")
   const [improved, setImproved] = useState<string | null>(null)
   const [improving, setImproving] = useState(false)
@@ -79,8 +83,9 @@ export function PromptInput({ templates, placeholder, busy, onAsk, onPost }: Pro
         maxLength={8000}
         className="resize-none text-sm"
       />
-      <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" className="gap-1.5" onClick={improve} disabled={improving || !text.trim()}>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="mr-auto"><AiPicker /></div>
+        <Button type="button" variant="ghost" size="sm" className="gap-1.5" onClick={improve} disabled={improving || picking || !text.trim()}>
           {improving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
           İstemi iyileştir
         </Button>

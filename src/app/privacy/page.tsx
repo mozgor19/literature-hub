@@ -15,7 +15,7 @@ export default function PrivacyPage() {
             <p className="text-sm font-medium text-primary">Literature Hub</p>
             <h1 className="text-3xl font-semibold tracking-tight">Gizlilik Politikasi</h1>
             <p className="text-sm text-muted-foreground">
-              Son guncelleme: 29 Mayis 2026
+              Son guncelleme: 24 Aralik 2026
             </p>
           </div>
 
@@ -44,6 +44,17 @@ export default function PrivacyPage() {
                 Yuklenen PDF dosyalari Google Drive uzerinde saklanir. Makale basligi,
                 yazarlar, yil, etiketler ve proje iliskileri gibi metadata bilgileri Supabase
                 altyapisinda tutulur.
+              </p>
+            </section>
+
+            <section className="space-y-2">
+              <h2 className="text-lg font-semibold text-slate-900">Yapay zeka servisleri</h2>
+              <p>
+                Yapay zeka ozelliklerini kullandiginizda; sorunuz, makale bilgileri, kendi
+                notunuz, proje verileri ve secerseniz PDF dosyasinin metni, anahtarini
+                ekleyip sectiginiz servise (Gemini, Claude, GPT, DeepSeek veya OpenRouter)
+                gonderilir. Bu servisler verileri kendi kosullarina gore isler. Siz bu
+                ozellikleri kullanmadikca bu servislere veri gonderilmez.
               </p>
             </section>
 

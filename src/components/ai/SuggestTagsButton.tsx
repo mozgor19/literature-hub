@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { Loader2, Sparkles } from "lucide-react"
 import { toast } from "sonner"
+import { AiPicker } from "@/components/ai/AiPicker"
 import { Button } from "@/components/ui/button"
 import { sendJson } from "@/lib/fetch-json"
 
@@ -37,9 +38,12 @@ export function SuggestTagsButton({ title, abstract, sourceUrl, tags, onChange }
   }
 
   return (
-    <Button type="button" variant="ghost" size="sm" className="h-7 gap-1.5 text-xs" onClick={suggest} disabled={busy || !title.trim()}>
-      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-      Etiket öner
-    </Button>
+    <div className="flex items-center gap-1">
+      <AiPicker quiet />
+      <Button type="button" variant="ghost" size="sm" className="h-7 gap-1.5 text-xs" onClick={suggest} disabled={busy || !title.trim()}>
+        {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+        Etiket öner
+      </Button>
+    </div>
   )
 }

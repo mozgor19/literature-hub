@@ -3,6 +3,8 @@ import { providerError, sseData } from "@/lib/ai-compatible"
 import { decryptKey, encryptKey, keyStatus, parseKeys } from "@/lib/ai-keys"
 import { fieldAncestry, fieldAncestryFlat, flattenFields } from "@/lib/fields"
 import { keywordTags } from "@/lib/openalex"
+import { toPaper } from "@/lib/paper-text"
+import { parsePdf } from "@/lib/parse-pdf"
 import { extractKeywords } from "@/lib/pdf-metadata"
 import { extractArxivId, extractDoi } from "@/lib/identifiers"
 import { patentFields, slugify } from "@/lib/patents"
@@ -116,5 +118,35 @@ describe("AI providers", () => {
     const events: string[] = []
     for await (const data of sseData(body)) events.push(data)
     expect(events).toEqual(['{"a":"ğ"}', "[DONE]"])
+  })
+})
+
+describe("paper text", () => {
+  const file = Buffer.from("pdf")
+  it("keeps the text, or the file when the pages are scans", () => {
+    expect(toPaper("Word  one\n\n\n\nTwo\0 " + "x".repeat(300), 1, file)).toMatchObject({ pdf: null, truncated: false, text: expect.stringMatching(/^Word one\n\nTwo x/) })
+    expect(toPaper("\n\n 12 \n", 8, file)).toEqual({ text: "", truncated: false, pdf: file })
+    expect(toPaper("", 8, Buffer.alloc(16_000_000)).pdf).toBeNull()
+    expect(toPaper("a".repeat(500_000), 9, file)).toMatchObject({ truncated: true, pdf: null })
+  })
+
+  it("parses a small PDF given as a Buffer", async () => {
+    const objects = [
+      "<</Type/Catalog/Pages 2 0 R>>",
+      "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+      "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
+      "<</Length 36>>stream\nBT /F1 10 Tf 40 780 Td (Hello) Tj ET\nendstream",
+      "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+    ]
+    let body = "%PDF-1.4\n"
+    const offsets = objects.map((object, i) => {
+      const at = body.length
+      body += `${i + 1} 0 obj\n${object}\nendobj\n`
+      return `${String(at).padStart(10, "0")} 00000 n \n`
+    })
+    const start = body.length
+    body += `xref\n0 6\n0000000000 65535 f \n${offsets.join("")}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${start}\n%%EOF`
+    const { text, numpages } = await parsePdf(Buffer.from(body, "latin1"))
+    expect([text.trim(), numpages]).toEqual(["Hello", 1])
   })
 })

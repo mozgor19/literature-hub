@@ -158,6 +158,15 @@ export async function uploadFileToDrive(
   return { fileId: res.data.id, webViewLink: res.data.webViewLink }
 }
 
+/** The content of a file, read with the central account. */
+export async function downloadDriveFile(fileId: string): Promise<Buffer> {
+  const drive = getWriteClient()
+  const res = await withRetry(() =>
+    drive.files.get({ fileId, alt: "media" }, { responseType: "arraybuffer", timeout: 30_000 })
+  )
+  return Buffer.from(res.data as unknown as ArrayBuffer)
+}
+
 /**
  * Delete a Drive file/folder.
  * Gracefully handles 404 (already deleted or not accessible by the central

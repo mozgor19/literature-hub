@@ -1,4 +1,4 @@
-import pdf from "pdf-parse"
+import { parsePdf } from "@/lib/parse-pdf"
 
 // ─── Public types ─────────────────────────────────────────────────────────────
 
@@ -285,10 +285,10 @@ function deriveTags(title: string | null, abstract: string | null, fullText: str
 // ─── Main entry point ─────────────────────────────────────────────────────────
 
 export async function extractPdfHeuristics(data: Uint8Array): Promise<HeuristicResult> {
-  let result: Awaited<ReturnType<typeof pdf>>
+  let result: Awaited<ReturnType<typeof parsePdf>>
   try {
     // Parse up to 5 pages: enough for most DOIs and abstracts, not too slow
-    result = await pdf(Buffer.from(data), { max: 5 })
+    result = await parsePdf(data, { max: 5 })
   } catch {
     // Scanned / corrupted PDF — return empty result
     return {

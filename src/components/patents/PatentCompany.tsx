@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChevronDown, ChevronUp, ExternalLink, FileText, FolderInput, Loader2, Pencil, Plus, Sparkles, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
+import { AiPicker } from "@/components/ai/AiPicker"
 import { Button } from "@/components/ui/button"
 import { FormDialog, type FormField } from "@/components/ui/form-dialog"
 import { Input } from "@/components/ui/input"
@@ -219,10 +220,13 @@ export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string;
                 : " Önce patent eklerseniz yapay zekâ bunlardan bir taslak da hazırlayabilir."}
             </p>
             {patents.length > 0 && (
-              <Button size="sm" variant="outline" className="gap-1.5" onClick={draftRoadmap} disabled={drafting}>
-                {drafting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                {drafting ? "Taslak hazırlanıyor…" : "Yapay zekâ ile taslak hazırla"}
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" className="gap-1.5" onClick={draftRoadmap} disabled={drafting}>
+                  {drafting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                  {drafting ? "Taslak hazırlanıyor…" : "Yapay zekâ ile taslak hazırla"}
+                </Button>
+                <AiPicker quiet />
+              </div>
             )}
           </div>
         )}

@@ -5,8 +5,9 @@ import type { AiClient, AskOptions } from "@/lib/ai"
 /** Every provider except Claude: they all offer OpenAI's Chat Completions format. */
 type CompatibleId = Exclude<ProviderId, "claude">
 
+const GEMINI = "https://generativelanguage.googleapis.com/v1beta"
 const BASE: Record<CompatibleId, string> = {
-  gemini: "https://generativelanguage.googleapis.com/v1beta/openai",
+  gemini: `${GEMINI}/openai`,
   openai: "https://api.openai.com/v1",
   deepseek: "https://api.deepseek.com",
   openrouter: "https://openrouter.ai/api/v1",
@@ -44,13 +45,17 @@ export function providerError(id: CompatibleId, status: number, raw: string): Ap
 }
 
 async function request(id: CompatibleId, key: string, path: string, init: RequestInit = {}): Promise<Response> {
+  return send(id, BASE[id] + path, { Authorization: `Bearer ${key}` }, init)
+}
+
+async function send(id: CompatibleId, url: string, auth: Record<string, string>, init: RequestInit): Promise<Response> {
   let res: Response
   try {
-    res = await fetch(BASE[id] + path, {
+    res = await fetch(url, {
       ...init,
       cache: "no-store",
       redirect: "error", // never carry the key to another address
-      headers: { Authorization: `Bearer ${key}`, ...(init.body ? { "Content-Type": "application/json" } : {}) },
+      headers: { ...auth, ...(init.body ? { "Content-Type": "application/json" } : {}) },
     })
   } catch (err) {
     if (init.signal?.aborted) throw err // too slow, or the reader has left
@@ -89,6 +94,40 @@ function effortSettings(id: CompatibleId, model: string, effort: NonNullable<Ask
   return id === "openrouter" ? {} : { reasoning_effort: effort }
 }
 
+interface GeminiChunk extends ErrorBody {
+  candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> }; finishReason?: string }>
+  promptFeedback?: { blockReason?: string }
+}
+
+/** Gemini's own format: its OpenAI-compatible one doesn't take PDF files. */
+async function* geminiWithPdf(
+  key: string, model: string, { system, messages, pdf }: AskOptions, signal: AbortSignal
+): ReturnType<AiClient["stream"]> {
+  const file = { inlineData: { mimeType: "application/pdf", data: pdf!.toString("base64") } }
+  const res = await send("gemini", `${GEMINI}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`,
+    { "x-goog-api-key": key }, {
+      method: "POST", signal,
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: messages.map(({ role, content }, i) => ({
+          role: role === "assistant" ? "model" : "user",
+          parts: i === 0 ? [file, { text: content }] : [{ text: content }],
+        })),
+      }),
+    })
+  if (!res.body) throw new ApiError(502, "Gemini boş yanıt verdi")
+  for await (const data of sseData(res.body)) {
+    const chunk = JSON.parse(data) as GeminiChunk
+    if (chunk.error) throw providerError("gemini", Number(chunk.error.code) || 502, data)
+    const candidate = chunk.candidates?.[0]
+    for (const part of candidate?.content?.parts ?? []) {
+      if (part.text && !part.thought) yield { text: part.text }
+    }
+    if (candidate?.finishReason === "MAX_TOKENS") yield { stop: "length" }
+    if (chunk.promptFeedback?.blockReason || candidate?.finishReason === "SAFETY") yield { stop: "refused" }
+  }
+}
+
 interface StreamChunk extends ErrorBody {
   choices?: Array<{ delta?: { content?: string | null }; finish_reason?: string | null }>
 }
@@ -96,13 +135,27 @@ interface StreamChunk extends ErrorBody {
 export function compatibleClient(id: CompatibleId, key: string, model: string): AiClient {
   return {
     label: PROVIDERS[id].label,
+    readsPdf: id === "gemini" || id === "openai",
 
-    async *stream({ system, messages, effort = "medium" }, signal) {
+    async *stream(options, readerSignal) {
+      const { system, messages, effort = "medium", pdf, timeoutMs = TIMEOUT } = options
+      const signal = AbortSignal.any([readerSignal, AbortSignal.timeout(timeoutMs)])
+      if (pdf && id === "gemini") {
+        yield* geminiWithPdf(key, model, options, signal)
+        return
+      }
+      const chat = messages.map((message, i) => i > 0 || !pdf ? message : {
+        role: message.role,
+        content: [
+          { type: "file", file: { filename: "makale.pdf", file_data: `data:application/pdf;base64,${pdf.toString("base64")}` } },
+          { type: "text", text: message.content },
+        ],
+      })
       const res = await request(id, key, "/chat/completions", {
         method: "POST",
-        signal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]),
+        signal,
         body: JSON.stringify({
-          model, stream: true, messages: [{ role: "system", content: system }, ...messages],
+          model, stream: true, messages: [{ role: "system", content: system }, ...chat],
           ...effortSettings(id, model, effort),
         }),
       })

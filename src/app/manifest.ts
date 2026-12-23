@@ -5,11 +5,12 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Literature Hub",
     short_name: "LitHub",
     description: "Araştırma grubu makale havuzu",
+    id: "/articles",
+    lang: "tr",
     start_url: "/articles",
     display: "standalone",
     background_color: "#ffffff",
     theme_color: "#2563eb",
-    orientation: "portrait-primary",
     icons: [
       {
         src: "/pwa-icons/192.png",

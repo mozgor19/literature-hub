@@ -1,15 +1,18 @@
 "use client"
 
+import { useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { signOut } from "next-auth/react"
 import { useSession } from "next-auth/react"
-import { BookOpen, BookText, FolderTree, LogOut, FolderOpen, ChevronDown, User, ShieldAlert, History, ScrollText } from "lucide-react"
+import { BookOpen, BookText, FolderTree, LogOut, FolderOpen, ChevronDown, User, ShieldAlert, History, ScrollText, Download } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { InstallGuide, promptInstall, useInstallState } from "@/components/layout/InstallApp"
+import { Tooltip } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 import { NotificationBell } from "@/components/layout/NotificationBell"
 
@@ -24,6 +27,11 @@ const navLinks = [
 export function Navbar() {
   const pathname = usePathname()
   const { data: session } = useSession()
+  const installState = useInstallState()
+  const [installGuide, setInstallGuide] = useState(false)
+  const install = async () => {
+    if (!await promptInstall()) setInstallGuide(true)
+  }
 
   return (
     <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
@@ -61,6 +69,15 @@ export function Navbar() {
               <span className="hidden sm:inline">+ Makale Ekle</span>
             </Link>
           </Button>
+
+          {/* One-click installation, while the browser offers it */}
+          {installState === "ready" && (
+            <Tooltip content="Uygulamayı yükle" side="bottom">
+              <Button variant="ghost" size="icon" className="hidden md:inline-flex" aria-label="Uygulamayı yükle" onClick={install}>
+                <Download className="h-4 w-4" />
+              </Button>
+            </Tooltip>
+          )}
 
           {/* Notification bell */}
           {session?.user && <NotificationBell />}
@@ -105,6 +122,12 @@ export function Navbar() {
                     Profilim
                   </Link>
                 </DropdownMenuItem>
+                {installState !== "installed" && (
+                  <DropdownMenuItem onSelect={install} className="cursor-pointer">
+                    <Download className="h-4 w-4 mr-2" />
+                    Uygulamayı yükle
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem
                   onClick={() => signOut({ callbackUrl: "/signin" })}
                   className="text-destructive focus:text-destructive cursor-pointer"
@@ -117,6 +140,7 @@ export function Navbar() {
           )}
         </div>
       </div>
+      {installGuide && <InstallGuide onClose={() => setInstallGuide(false)} />}
     </header>
   )
 }

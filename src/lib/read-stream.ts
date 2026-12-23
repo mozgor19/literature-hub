@@ -5,7 +5,8 @@ export async function postStream(
   url: string,
   body: unknown,
   onText: (text: string) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onHeaders?: (headers: Headers) => void
 ): Promise<string> {
   const res = await fetch(url, {
     method: "POST",
@@ -14,6 +15,7 @@ export async function postStream(
     signal,
   })
   if (!res.ok || !res.body) throw new Error(await errorMessage(res))
+  onHeaders?.(res.headers)
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
   let text = ""
   for (;;) {
