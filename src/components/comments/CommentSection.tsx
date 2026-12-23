@@ -9,6 +9,7 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
+import { SectionCard } from "@/components/ui/section-card"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatDate } from "@/lib/utils"
@@ -443,29 +444,20 @@ export function CommentSection({
   const visibleCount = rawComments.filter((c) => !c.is_deleted).length
 
   return (
-    <section className="space-y-6">
+    <SectionCard
+      icon={MessageSquare} title="Tartışma" note={visibleCount > 0 ? `${visibleCount} yorum` : "tüm ekip görür"}
+      action={threaded.length > 1 && (
+        <Button
+          variant="ghost" size="sm"
+          className="text-xs gap-1 text-muted-foreground"
+          onClick={() => setSortAsc((v) => !v)}
+        >
+          {sortAsc ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+          {sortAsc ? "Eskiden Yeniye" : "Yeniden Eskiye"}
+        </Button>
+      )}
+    >
       {lightboxSrc && <Lightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />}
-
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <h2 className="flex items-center gap-2 text-base font-semibold">
-          <MessageSquare className="h-4 w-4 text-muted-foreground" />
-          Tartışma
-          {visibleCount > 0 && (
-            <span className="text-sm font-normal text-muted-foreground">({visibleCount})</span>
-          )}
-        </h2>
-        {threaded.length > 1 && (
-          <Button
-            variant="ghost" size="sm"
-            className="text-xs gap-1 text-muted-foreground"
-            onClick={() => setSortAsc((v) => !v)}
-          >
-            {sortAsc ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
-            {sortAsc ? "Eskiden Yeniye" : "Yeniden Eskiye"}
-          </Button>
-        )}
-      </div>
 
       {/* Comment list */}
       {isLoading ? (
@@ -506,6 +498,6 @@ export function CommentSection({
           Yorum yazmak için giriş yapmanız gerekiyor.
         </p>
       )}
-    </section>
+    </SectionCard>
   )
 }

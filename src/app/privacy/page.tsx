@@ -54,7 +54,10 @@ export default function PrivacyPage() {
                 notunuz, proje verileri ve secerseniz PDF dosyasinin metni, anahtarini
                 ekleyip sectiginiz servise (Gemini, Claude, GPT, DeepSeek veya OpenRouter)
                 gonderilir. Bu servisler verileri kendi kosullarina gore isler. Siz bu
-                ozellikleri kullanmadikca bu servislere veri gonderilmez.
+                ozellikleri kullanmadikca bu servislere veri gonderilmez. Sorulariniz ve gelen
+                yanitlar, yeniden okuyabilmeniz icin hesabinizda saklanir; arayuzde yalnizca
+                siz gorursunuz ve istediginiz zaman silebilirsiniz. Proje sohbetindeki
+                sorular ve yanitlar ise proje ekibine aciktir.
               </p>
             </section>
 

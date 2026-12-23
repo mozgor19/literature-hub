@@ -14,6 +14,8 @@ export interface ReferenceList {
   references: Reference[]
   /** True for the paper's own list, in its order. Others only have what they could match. */
   complete: boolean
+  /** True when a source was not reachable, so the list may have gaps. */
+  failed: boolean
 }
 
 const DAY = 24 * 60 * 60
@@ -57,8 +59,11 @@ const WORK_FIELDS = "id,title,doi,publication_year,authorships"
 const PARALLEL = 10
 const CACHE = { revalidate: 30 * DAY }
 
+/** Called when a source was not reachable and the list has a gap because of that. */
+type OnGap = () => void
+
 /** Details of the referenced works, in one list query if possible, otherwise one free request each. */
-async function fetchWorks(ids: string[]): Promise<OpenAlexWork[]> {
+async function fetchWorks(ids: string[], onGap: OnGap): Promise<OpenAlexWork[]> {
   try {
     const batches: string[][] = []
     for (let i = 0; i < ids.length; i += 50) batches.push(ids.slice(i, i + 50))
@@ -79,6 +84,7 @@ async function fetchWorks(ids: string[]): Promise<OpenAlexWork[]> {
       if (result.status === "fulfilled" && result.value) works.push(result.value)
       else if (result.status === "rejected") {
         failure = result.reason
+        onGap()
         // Keep the entry, so that the list doesn't silently get shorter.
         const id = ids[i + j]
         works.push({ id: `https://openalex.org/${id}`, title: `OpenAlex kaydı ${id}` })
@@ -100,8 +106,8 @@ const fromWork = (work: OpenAlexWork): Reference => ({
   url: work.doi ?? work.id,
 })
 
-async function fromOpenAlex(ids: string[]): Promise<Reference[]> {
-  return (await fetchWorks(ids))
+async function fromOpenAlex(ids: string[], onGap: OnGap): Promise<Reference[]> {
+  return (await fetchWorks(ids, onGap))
     .map(fromWork)
     .filter((ref) => ref.title)
     .sort((a, b) => (b.year ?? 0) - (a.year ?? 0))
@@ -150,7 +156,7 @@ function inPaperOrder(references: CrossrefReference[]): CrossrefReference[] {
 }
 
 /** Title, authors and year by DOI: from Crossref in batches, the rest from OpenAlex. */
-async function fetchDetails(dois: string[]): Promise<Map<string, Reference>> {
+async function fetchDetails(dois: string[], onGap: OnGap): Promise<Map<string, Reference>> {
   const details = new Map<string, Reference>()
   const listable = dois.filter((doi) => !doi.includes(",")) // a comma separates filters
   const batches: string[][] = []
@@ -161,6 +167,7 @@ async function fetchDetails(dois: string[]): Promise<Map<string, Reference>> {
     })}`
   )))
   for (const page of pages) {
+    // Not a gap yet: OpenAlex is asked for what is missing.
     if (page.status === "rejected") console.warn("Reference details failed:", String(page.reason))
     for (const work of page.status === "fulfilled" ? page.value?.message?.items ?? [] : []) {
       const title = plain(work.title?.[0])
@@ -177,7 +184,7 @@ async function fetchDetails(dois: string[]): Promise<Map<string, Reference>> {
   const missing = dois.filter((doi) => !details.has(doi))
   for (let i = 0; i < missing.length; i += PARALLEL) {
     await Promise.all(missing.slice(i, i + PARALLEL).map(async (doi) => {
-      const work = await openAlex<OpenAlexWork>(doiPath(doi), { select: WORK_FIELDS }, CACHE).catch(() => null)
+      const work = await openAlex<OpenAlexWork>(doiPath(doi), { select: WORK_FIELDS }, CACHE).catch(() => { onGap(); return null })
       if (work?.title) details.set(doi, { ...fromWork(work), doi, url: `https://doi.org/${doi}` })
     }))
   }
@@ -185,13 +192,13 @@ async function fetchDetails(dois: string[]): Promise<Map<string, Reference>> {
 }
 
 /** The list the publisher deposited: every entry, also books and others without a DOI. */
-async function fromCrossref(doi: string): Promise<Reference[]> {
+async function fromCrossref(doi: string, onGap: OnGap): Promise<Reference[]> {
   const data = await getJson<{ message?: { reference?: CrossrefReference[] } }>(
     `https://api.crossref.org/works/${encodeURIComponent(doi)}`
   )
   const list = inPaperOrder(data?.message?.reference ?? []).slice(0, MAX_REFERENCES)
   if (list.length === 0) return []
-  const details = await fetchDetails([...new Set(list.flatMap((ref) => ref.DOI?.toLowerCase() ?? []))])
+  const details = await fetchDetails([...new Set(list.flatMap((ref) => ref.DOI?.toLowerCase() ?? []))], onGap)
 
   return list.map((ref, i) => {
     const refDoi = ref.DOI?.toLowerCase() ?? null
@@ -241,13 +248,13 @@ export function parseArxivBibliography(html: string): Reference[] {
 }
 
 /** The paper's own list from arXiv; links come from the matching OpenAlex records. */
-async function fromArxiv(arxivId: string, openAlexIds: string[]): Promise<Reference[]> {
+async function fromArxiv(arxivId: string, openAlexIds: string[], onGap: OnGap): Promise<Reference[]> {
   for (const site of ["https://arxiv.org/html", "https://ar5iv.labs.arxiv.org/html"]) {
     const html = await (await get(`${site}/${arxivId}`, "text/html"))?.text()
     const references = html ? parseArxivBibliography(html) : []
     if (references.length === 0) continue
     if (openAlexIds.length === 0) return references
-    const known = await fromOpenAlex(openAlexIds).catch(() => [])
+    const known = await fromOpenAlex(openAlexIds, onGap).catch(() => { onGap(); return [] })
     const byTitle = new Map(known.map((ref) => [normalizeTitle(ref.title), ref]))
     return references.map((ref) => {
       const match = byTitle.get(normalizeTitle(ref.title))
@@ -295,6 +302,7 @@ async function fromSemanticScholar(doi: string): Promise<Reference[]> {
  */
 export async function fetchReferences({ doi, workId }: { doi: string | null; workId: string | null }): Promise<ReferenceList> {
   let failed = false
+  const onGap = () => { failed = true }
   const attempt = async <T>(lookup: Promise<T>): Promise<T | null> => {
     try {
       return await lookup
@@ -318,22 +326,22 @@ export async function fetchReferences({ doi, workId }: { doi: string | null; wor
   const publisherDois = [...new Set([doi, normalizeDoi(work?.doi)])]
     .filter((d): d is string => !!d && !d.toLowerCase().startsWith("10.48550/"))
   for (const publisherDoi of publisherDois) {
-    const references = await attempt(fromCrossref(publisherDoi))
+    const references = await attempt(fromCrossref(publisherDoi, onGap))
     // A deposit shorter than what OpenAlex found is only a part of the list.
-    if (references?.length && references.length >= ids.length) return { references, complete: true }
+    if (references?.length && references.length >= ids.length) return { references, complete: true, failed }
   }
 
   const arxivId = doi?.match(/^10\.48550\/arxiv\.(.+)$/i)?.[1]
-  const own = arxivId ? await attempt(fromArxiv(arxivId, ids)) : null
-  if (own?.length) return { references: own, complete: true }
+  const own = arxivId ? await attempt(fromArxiv(arxivId, ids, onGap)) : null
+  if (own?.length) return { references: own, complete: true, failed }
 
   const [openAlexList, scholarList] = await Promise.all([
-    ids.length > 0 ? attempt(fromOpenAlex(ids)) : null,
+    ids.length > 0 ? attempt(fromOpenAlex(ids, onGap)) : null,
     doi ? attempt(fromSemanticScholar(doi)) : null,
   ])
   const references = [openAlexList ?? [], scholarList ?? []].sort((a, b) => b.length - a.length)[0]
   if (references.length === 0 && failed) {
     throw new ApiError(502, "Referans listesi şu an alınamadı, biraz sonra tekrar deneyin")
   }
-  return { references, complete: false }
+  return { references, complete: false, failed }
 }

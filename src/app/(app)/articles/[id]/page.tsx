@@ -2,11 +2,11 @@ import { Fragment, cache, Suspense } from "react"
 import { notFound } from "next/navigation"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
-import { Separator } from "@/components/ui/separator"
+import { SectionCard } from "@/components/ui/section-card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { CommentSection } from "@/components/comments/CommentSection"
-import { ExternalLink, Calendar, User, FolderOpen, GitBranch, Building2 } from "lucide-react"
+import { AlignLeft, StickyNote, ExternalLink, Calendar, User, FolderOpen, GitBranch, Building2 } from "lucide-react"
 import Link from "next/link"
 import { formatDate } from "@/lib/utils"
 import { fieldAncestryFlat } from "@/lib/fields"
@@ -75,7 +75,7 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
   const driveFolderId = fieldPath.at(-1)?.drive_folder_id
 
   return (
-    <div className="max-w-3xl mx-auto space-y-8">
+    <div className="max-w-3xl mx-auto space-y-6">
       {/* Back */}
       <BackToListLink />
 
@@ -242,35 +242,25 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
         </div>
       </div>
 
-      <Separator />
-
-      {/* Abstract */}
       {article.abstract && (
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Özet</h2>
-          <p className="text-sm leading-relaxed text-foreground">{article.abstract}</p>
-        </section>
+        <SectionCard icon={AlignLeft} title="Özet">
+          <p className="text-sm leading-relaxed">{article.abstract}</p>
+        </SectionCard>
       )}
 
-      {/* Notes */}
       {article.notes && (
-        <section className="space-y-2">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Notlar</h2>
-          <p className="text-sm leading-relaxed text-foreground whitespace-pre-wrap">{article.notes}</p>
-        </section>
+        <SectionCard icon={StickyNote} title="Ekleyenin notu">
+          <p className="text-sm leading-relaxed whitespace-pre-wrap">{article.notes}</p>
+        </SectionCard>
       )}
 
       <ReferencesSection articleId={article.id} />
-
-      <Separator />
 
       <NotesSection
         article={{ id: article.id, title: article.title, authors: article.authors, source_url: article.source_url }}
       />
 
       <ArticleChat articleId={article.id} />
-
-      <Separator />
 
       {/* Comments */}
       <Suspense fallback={<div className="text-sm text-muted-foreground">Tartışma yükleniyor…</div>}>

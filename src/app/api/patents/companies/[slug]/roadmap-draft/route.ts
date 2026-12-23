@@ -2,13 +2,15 @@ import { NextResponse } from "next/server"
 import { supabase } from "@/lib/supabase"
 import { ApiError, must, route } from "@/lib/api"
 import { askText, userAiClient } from "@/lib/ai"
+import { saveAnswer } from "@/lib/ai-history"
 
 export const maxDuration = 60
 
 const MAX_PATENTS = 60
 const MAX_ABSTRACT = 800
 
-// POST — a roadmap draft written by the user's AI provider from the company's patents. Nothing is saved.
+// POST — a roadmap draft written by the user's AI provider from the company's patents.
+// It is stored in the user's history; the roadmap itself is not changed.
 export const POST = route<{ slug: string }>(async ({ params: { slug }, userId }) => {
   const company = must(await supabase
     .from("patent_companies").select("id, name, summary").eq("slug", slug).single())
@@ -43,5 +45,9 @@ export const POST = route<{ slug: string }>(async ({ params: { slug }, userId })
       })}\n</kayitlar>`,
     }],
   })
+  await saveAnswer({
+    userId, kind: "roadmap", companyId: company.id, subject: company.name, provider: client.label,
+    question: `${company.name} için ${patents.length} patentten yol haritası taslağı`,
+  }, draft)
   return NextResponse.json({ draft })
 })

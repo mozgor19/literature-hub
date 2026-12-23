@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server"
+import { NextResponse, after } from "next/server"
+import { storeMissingReferences } from "@/lib/stored-references"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
 import { createUserScopedClient } from "@/lib/supabase-user"
@@ -137,6 +138,7 @@ export async function PATCH(
 
   const { data: updated, error } = await supabase.from("articles").update(updates).eq("id", id).select("*").single()
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (updated.source_url !== article.source_url) after(() => storeMissingReferences([updated]))
   return NextResponse.json(updated)
 }
 

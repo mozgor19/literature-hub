@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { useSession } from "next-auth/react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { aiDate, type AiHistoryPage, type AiTurn } from "@/components/ai/useAiHistory"
 import { ChevronDown, ChevronUp, ExternalLink, FileText, FolderInput, Loader2, Pencil, Plus, Sparkles, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
@@ -49,6 +50,21 @@ export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string;
       `/api/patents/companies/${encodeURIComponent(companySlug)}?domain=${encodeURIComponent(domainSlug)}`
     ),
   })
+  const companyId = data?.company.id
+  const { data: drafts } = useQuery<AiHistoryPage, Error>({
+    queryKey: ["ai-history", "company", companyId],
+    queryFn: () => fetchJson(`/api/ai/history?company_id=${companyId}`),
+    enabled: !!companyId,
+    retry: false,
+  })
+  const openDraft = async (chatId: string) => {
+    try {
+      const [turn] = await fetchJson<AiTurn[]>(`/api/ai/history/${chatId}`)
+      setDialog({ type: "roadmap", draft: turn.answer })
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Taslak açılamadı")
+    }
+  }
   const refresh = () => Promise.all(["patents", "activity-log"].map((key) =>
     queryClient.invalidateQueries({ queryKey: [key] })
   ))
@@ -71,6 +87,7 @@ export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string;
     try {
       const { draft } = await sendJson<{ draft: string }>(`/api/patents/companies/${companySlug}/roadmap-draft`, "POST")
       setDialog({ type: "roadmap", draft })
+      void queryClient.invalidateQueries({ queryKey: ["ai-history"] })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Taslak hazırlanamadı")
     } finally {
@@ -147,7 +164,7 @@ export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string;
     switch (d.type) {
       case "company": return { title: "Şirketi Düzenle", fields: [
         { name: "summary", label: "Kısa açıklama", type: "textarea", initial: company?.summary },
-        { name: "logo_url", label: "Logo bağlantısı", type: "url", initial: company?.logo_url, placeholder: "https://…" },
+        { name: "logo_url", label: "Logo bağlantısı", type: "url", initial: company?.logo_url, placeholder: "https://…", hint: "Boşaltıp kaydederseniz logo Wikipedia'dan otomatik bulunur." },
       ] }
       case "roadmap": return { title: "Yol Haritası Makalesi", description: d.draft
         ? "Yapay zekânın patentlerden hazırladığı taslak. Kontrol edip düzenleyin; Kaydet'e basana kadar yayımlanmaz."
@@ -228,6 +245,16 @@ export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string;
                 <AiPicker quiet />
               </div>
             )}
+          </div>
+        )}
+        {drafts && drafts.items.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-t pt-3 text-xs text-muted-foreground">
+            Kayıtlı taslaklarınız:
+            {drafts.items.slice(0, 5).map((draft) => (
+              <Button key={draft.id} variant="outline" size="sm" className="h-7 text-xs" onClick={() => openDraft(draft.chat_id)}>
+                {aiDate.format(new Date(draft.created_at))} · {draft.provider}
+              </Button>
+            ))}
           </div>
         )}
       </section>

@@ -6,6 +6,7 @@ import { enrichAuthors } from "@/lib/author-enrichment"
 import { bestLookup, type AuthorDetail } from "@/lib/metadata-lookup"
 import { getSubtreeFieldIds } from "@/lib/fields-cache"
 import { refreshStaleCitations, type CitedArticle } from "@/lib/citations"
+import { storeMissingReferences } from "@/lib/stored-references"
 import { upsertNames } from "@/lib/upsert-names"
 import { safeExternalUrl } from "@/lib/url"
 import { ilikeAny } from "@/lib/postgrest"
@@ -173,6 +174,7 @@ export async function GET(request: Request) {
 
     // Missing or old citation counts are filled in after the answer is sent.
     after(() => refreshStaleCitations(articles))
+    after(() => storeMissingReferences(articles))
 
     const reading = statuses.filter((row) => row.status === "reading").length
     const read = statuses.filter((row) => row.status === "read").length
@@ -410,6 +412,8 @@ export async function POST(request: Request) {
       console.error("Author enrichment failed (non-fatal):", err)
     }
   }
+
+  after(() => storeMissingReferences([article]))
 
   // Notify the other users after the response is sent (best-effort)
   after(async () => {

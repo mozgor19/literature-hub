@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase"
 import { ApiError, jsonBody, must, route, text } from "@/lib/api"
 import { streamText, userAiClient } from "@/lib/ai"
+import { saveAnswer } from "@/lib/ai-history"
 
 export const maxDuration = 300
 
@@ -53,9 +54,13 @@ export const POST = route<{ id: string }>(async ({ request, params: { id }, user
         (transcript ? `<onceki_mesajlar>\n${transcript}\n</onceki_mesajlar>\n\n` : "") +
         `${session.user.name ?? "Kullanıcı"} soruyor:\n${question}`,
     }],
-  }, async (answer) => {
-    const { error } = await supabase
-      .from("project_messages").insert({ project_id: id, user_id: userId, is_ai: true, body: answer })
+  }, async (text, complete) => {
+    if (!text.trim()) return
+    const answer = complete ? text : `${text}\n\n*(Yanıt yarıda kesildi.)*`
+    const [{ error }] = await Promise.all([
+      supabase.from("project_messages").insert({ project_id: id, user_id: userId, is_ai: true, body: answer }),
+      saveAnswer({ userId, kind: "project", projectId: id, subject: project.name, question, provider: client.label }, answer),
+    ])
     if (error) console.error("Saving the AI answer failed:", error.message)
   })
 })

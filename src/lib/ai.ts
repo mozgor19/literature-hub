@@ -1,3 +1,4 @@
+import { after } from "next/server"
 import Anthropic from "@anthropic-ai/sdk"
 import { ApiError } from "@/lib/api"
 import { compatibleClient } from "@/lib/ai-compatible"
@@ -144,16 +145,18 @@ export async function askText(client: AiClient, options: AskOptions): Promise<st
 /**
  * Answer as a plain-text stream. Errors before the first word (bad key, rate
  * limit) reject, so the route can answer with a proper status code.
- * `onDone` receives the full text before the stream closes.
+ * `onDone` receives the full text before the stream closes, or what there is of it
+ * when the provider broke off (`complete` is false). A reader who leaves doesn't stop
+ * the answer: it has to be paid for either way, so it is finished and stored.
  */
 export async function streamText(
   client: AiClient,
   options: AskOptions,
-  onDone?: (text: string) => Promise<void>
+  onDone?: (text: string, complete: boolean) => Promise<void>
 ): Promise<Response> {
-  const abort = new AbortController()
-  const chunks = client.stream(options, abort.signal)
+  const chunks = client.stream(options, new AbortController().signal)
   let full = ""
+  let reading = true
 
   const nextText = async (): Promise<string | null> => {
     const { value, done } = await chunks.next()
@@ -171,25 +174,30 @@ export async function streamText(
   }
 
   const encoder = new TextEncoder()
+  let finished: Promise<void> | undefined
   const body = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      try {
-        for (let chunk = first; chunk !== null; chunk = await nextText()) {
-          full += chunk
-          controller.enqueue(encoder.encode(chunk))
+    start(controller) {
+      finished = (async () => {
+        try {
+          for (let chunk = first; chunk !== null; chunk = await nextText()) {
+            full += chunk
+            if (reading) controller.enqueue(encoder.encode(chunk))
+          }
+        } catch (err) {
+          console.error("AI stream interrupted:", err)
+          await onDone?.(full, false)
+          if (reading) controller.error(err)
+          return
         }
-        if (full) await onDone?.(full)
-        controller.close()
-      } catch (err) {
-        if (abort.signal.aborted) return // the reader has left
-        console.error("AI stream interrupted:", err)
-        controller.error(err)
-      }
+        await onDone?.(full, true)
+        if (reading) controller.close()
+      })().catch((err) => console.error("AI answer could not be delivered:", err))
     },
     cancel() {
-      abort.abort()
+      reading = false
     },
   })
+  after(() => finished) // keeps the function running after the reader has left
   return new Response(body, {
     headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-AI-Provider": client.label },
   })

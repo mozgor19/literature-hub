@@ -18,12 +18,13 @@ interface DomainDetail {
 }
 
 export function CompanyLogo({ url, name }: { url: string | null; name: string }) {
-  return url ? (
+  const [broken, setBroken] = useState<string | null>(null)
+  return url && url !== broken ? (
     // Logos come from arbitrary hosts, so next/image cannot be used.
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={url} alt={name} referrerPolicy="no-referrer" className="h-10 w-10 rounded-md border bg-white object-contain shrink-0" />
+    <img src={url} alt={name} referrerPolicy="no-referrer" onError={() => setBroken(url)} className="h-12 w-12 rounded-md border bg-white object-contain p-1 shrink-0" />
   ) : (
-    <div className="flex h-10 w-10 items-center justify-center rounded-md bg-muted text-muted-foreground shrink-0">
+    <div className="flex h-12 w-12 items-center justify-center rounded-md bg-muted text-muted-foreground shrink-0">
       <Building2 className="h-5 w-5" />
     </div>
   )
@@ -76,7 +77,7 @@ export function PatentCompanies({ domainSlug }: { domainSlug: string }) {
           fields={[
             { name: "name", label: "Şirket adı", required: true, placeholder: "Örn: Waymo" },
             { name: "summary", label: "Kısa açıklama", type: "textarea" },
-            { name: "logo_url", label: "Logo bağlantısı", type: "url", placeholder: "https://…" },
+            { name: "logo_url", label: "Logo bağlantısı", type: "url", placeholder: "https://…", hint: "Boş bırakırsanız logo Wikipedia'dan otomatik bulunur." },
           ]}
           onSubmit={async (values) => {
             const company = await sendJson<{ linked_existing: boolean }>("/api/patents/companies", "POST", { ...values, domain_id: domain.id })

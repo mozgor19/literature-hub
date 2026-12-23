@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server"
+import { NextResponse, after } from "next/server"
 import { supabase } from "@/lib/supabase"
 import { ApiError, jsonBody, must, route, text } from "@/lib/api"
 import { askText, userAiClient } from "@/lib/ai"
+import { saveAnswer } from "@/lib/ai-history"
 import { parseTagList } from "@/lib/tag-list"
 import { extractArxivId, extractDoi } from "@/lib/identifiers"
 import { doiPath, keywordTags, openAlex, type OpenAlexKeyword } from "@/lib/openalex"
@@ -21,7 +22,8 @@ async function indexedKeywords(sourceUrl: string | null): Promise<string[]> {
 async function askForTags(
   userId: string, article: { title: string; abstract: string | null }, existing: string[]
 ): Promise<string[]> {
-  const answer = await askText(await userAiClient(userId), {
+  const client = await userAiClient(userId)
+  const answer = await askText(client, {
     effort: "low",
     system:
       "Akademik makalelere konu etiketi öneriyorsun. En fazla 6 kısa etiket yaz: her satıra bir tane, küçük harfle, " +
@@ -30,7 +32,11 @@ async function askForTags(
       `<mevcut_etiketler>\n${existing.join("\n")}\n</mevcut_etiketler>`,
     messages: [{ role: "user", content: `<makale>\n${JSON.stringify(article)}\n</makale>` }],
   })
-  return parseTagList(answer)
+  const tags = parseTagList(answer)
+  after(() => saveAnswer({
+    userId, kind: "tags", subject: article.title, question: `Etiket önerisi: ${article.title}`, provider: client.label,
+  }, tags.join(", ")))
+  return tags
 }
 
 export const maxDuration = 60

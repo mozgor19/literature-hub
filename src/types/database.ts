@@ -12,6 +12,11 @@ export type PatentCompanyRow = { id: string; name: string; slug: string; logo_ur
 export type PatentSubdomainRow = { id: string; company_id: string; domain_id: string; name: string; description: string | null; created_by: string | null; created_at: string }
 export type PatentRow = { id: string; company_id: string; domain_id: string; subdomain_id: string | null; title: string; patent_number: string | null; abstract: string | null; inventors: string | null; filing_date: string | null; publication_date: string | null; external_url: string | null; drive_file_id: string | null; drive_web_link: string | null; added_by: string | null; created_at: string; updated_at: string }
 
+export const AI_KINDS = ["article", "project", "roadmap", "tags", "prompt"] as const
+export type AiKind = typeof AI_KINDS[number]
+export type AiStatus = "answering" | "done" | "interrupted"
+export type AiQueryRow = { id: string; chat_id: string; user_id: string; kind: AiKind; article_id: string | null; project_id: string | null; company_id: string | null; subject: string; question: string; answer: string; status: AiStatus; provider: string; access: string | null; created_at: string }
+
 export type Database = {
   public: {
     Tables: {
@@ -166,6 +171,8 @@ export type Database = {
       subscriptions: NewTable<{ id: string; user_id: string; field_id: string | null; tag_id: string | null; author_id: string | null; created_at: string }, "user_id">
       user_ai_keys: NewTable<{ user_id: string; encrypted_key: string; key_hint: string; updated_at: string }, "user_id" | "encrypted_key" | "key_hint">
       project_messages: NewTable<{ id: string; project_id: string; user_id: string | null; is_ai: boolean; body: string; created_at: string }, "project_id" | "body">
+      ai_queries: NewTable<AiQueryRow, "user_id" | "kind" | "question" | "provider">
+      article_references: NewTable<{ article_id: string; source_url: string | null; items: Json; complete: boolean; fetched_at: string }, "article_id" | "items" | "complete">
       project_reading_items: NewTable<{ project_id: string; article_id: string; is_done: boolean; added_by: string | null; created_at: string }, "project_id" | "article_id">
     }
     Views: Record<string, never>

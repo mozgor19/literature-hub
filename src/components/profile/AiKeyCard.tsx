@@ -58,7 +58,8 @@ export function AiKeyCard() {
         </h2>
         <p className="text-sm text-muted-foreground">
           Sohbet, etiket önerisi ve taslaklar kendi anahtarınızla çalışır. Anahtar şifrelenerek saklanır ve tekrar gösterilmez.{" "}
-          <Link href="/profile/ai-keys" className="text-primary hover:underline">Hangisini seçmeliyim, nasıl alırım?</Link>
+          <Link href="/profile/ai-keys" className="text-primary hover:underline">Hangisini seçmeliyim, nasıl alırım?</Link>{" · "}
+          <Link href="/profile/ai-history" className="text-primary hover:underline">Geçmiş sorularım</Link>
         </p>
       </div>
       {error ? <p className="text-sm text-muted-foreground">{error.message}</p> : (

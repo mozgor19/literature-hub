@@ -5,7 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { signOut } from "next-auth/react"
 import { useSession } from "next-auth/react"
-import { BookOpen, BookText, FolderTree, LogOut, FolderOpen, ChevronDown, User, ShieldAlert, History, ScrollText, Download } from "lucide-react"
+import { BookOpen, BookText, FolderTree, LogOut, FolderOpen, ChevronDown, User, ShieldAlert, Sparkles, History, ScrollText, Download } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -103,7 +103,7 @@ export function Navbar() {
                   <ChevronDown className="h-3 w-3 opacity-50" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuContent align="end" className="w-52">
                 <DropdownMenuLabel className="text-xs text-muted-foreground font-normal">
                   {session.user.email}
                 </DropdownMenuLabel>
@@ -120,6 +120,12 @@ export function Navbar() {
                   <Link href="/profile" className="cursor-pointer">
                     <User className="h-4 w-4 mr-2" />
                     Profilim
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link href="/profile/ai-history" className="cursor-pointer">
+                    <Sparkles className="h-4 w-4 mr-2" />
+                    Yapay zekâ geçmişi
                   </Link>
                 </DropdownMenuItem>
                 {installState !== "installed" && (

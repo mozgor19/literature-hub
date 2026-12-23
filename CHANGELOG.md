@@ -24,6 +24,11 @@ ve [Semantic Versioning](https://semver.org/spec/v2.0.0.html) şemasını kullan
 - Etkin filtreler listenin üstünde tek tek kaldırılabiliyor; makaleden dönünce filtreler korunuyor.
 - Alanlar sayfasında makale sayıları; alan işlemleri tek menüde.
 - **Makale sohbeti tam metni okuyor**: Drive'daki PDF'in metni, taranmış dosyalarda PDF'in kendisi gönderilir; kapatılabilir.
+- **Yapay zekâ geçmişi**: makale ve proje soruları, taslaklar, etiket ve istem önerileri yanıtlarıyla saklanır
+  (`018_ai_history_references.sql` gerekir). Sayfadan çıkılsa da yanıt tamamlanıp kaydedilir.
+- Referans listeleri bir kez alınıp herkes için saklanır; yeni makalelerde kendiliğinden alınır.
+- Patent şirketlerinin logosu Wikipedia'dan otomatik bulunur.
+- Makale sayfasında her bölümün kendi kutusu ve başlığı var.
 - Referanslarda havuzda bulunan makalelerin sağında "Havuzda" bağlantısı; başlık her zaman asıl kaynağı açar.
 - Birden fazla yapay zekâ anahtarı olanlar, kullanılacak olanı sohbet, etiket ve taslak düğmelerinin yanından seçebilir.
 - **Uygulama olarak yükleme**: üst çubukta ve kullanıcı menüsünde.

@@ -2,12 +2,13 @@
 
 import { useDeferredValue, useEffect, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Download, ExternalLink, Loader2 } from "lucide-react"
+import { Download, ExternalLink, Loader2, NotebookPen } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { RichText } from "@/components/ui/rich-text"
+import { SectionCard } from "@/components/ui/section-card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { fetchJson, sendJson } from "@/lib/fetch-json"
@@ -30,8 +31,7 @@ export function NotesSection({ article }: { article: ArticleInfo }) {
   })
 
   return (
-    <section className="space-y-4">
-      <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Notum</h2>
+    <SectionCard icon={NotebookPen} title="Notum" note="paylaşmadıkça yalnızca siz görürsünüz">
       {isLoading ? <Skeleton className="h-32 w-full" />
         : error ? <p className="text-sm text-muted-foreground">{error.message}</p>
         : <NoteEditor article={article} initial={data?.mine ?? null} />}
@@ -47,7 +47,7 @@ export function NotesSection({ article }: { article: ArticleInfo }) {
           ))}
         </div>
       )}
-    </section>
+    </SectionCard>
   )
 }
 

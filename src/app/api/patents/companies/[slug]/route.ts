@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { supabase } from "@/lib/supabase"
 import { ApiError, jsonBody, must, route, text } from "@/lib/api"
+import { findCompanyLogo } from "@/lib/company-logo"
 import { removePatentScope } from "@/lib/patents"
 import { httpUrl } from "@/lib/url"
 
@@ -30,15 +31,17 @@ export const GET = route<Params>(async ({ request, params: { slug } }) => {
 })
 
 // PATCH { summary?, logo_url?, roadmap_content? } — shared content, any member may edit.
+// An empty logo_url means: look the logo up by the company's name.
 export const PATCH = route<Params>(async ({ request, params: { slug } }) => {
   const body = await jsonBody(request)
   const logo = text(body.logo_url)
   if (logo && !httpUrl(logo)) throw new ApiError(400, "Logo bağlantısı http:// veya https:// ile başlamalı")
+  const company = must(await supabase.from("patent_companies").select("name").eq("slug", slug).single())
   must(await supabase
     .from("patent_companies")
     .update({
       ...("summary" in body && { summary: text(body.summary) }),
-      ...("logo_url" in body && { logo_url: logo }),
+      ...("logo_url" in body && { logo_url: logo ?? await findCompanyLogo(company.name) }),
       ...("roadmap_content" in body && { roadmap_content: text(body.roadmap_content, 100_000) }),
       updated_at: new Date().toISOString(),
     })
