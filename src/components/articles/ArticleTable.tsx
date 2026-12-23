@@ -17,10 +17,11 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
 import { AddToProjectDialog } from "@/components/projects/AddToProjectDialog"
+import { clearFilters } from "@/components/articles/useArticleFilters"
 import { ReadStatusButton } from "@/components/articles/ReadStatusButton"
 import { formatYear, truncate } from "@/lib/utils"
 import { Tooltip } from "@/components/ui/tooltip"
-import type { ArticleWithRelations, FieldWithChildren } from "@/types/database"
+import type { ArticleWithRelations, DBTag, FieldWithChildren } from "@/types/database"
 import { buildFieldPath } from "@/lib/fields"
 import { fetchJson } from "@/lib/fetch-json"
 
@@ -33,6 +34,10 @@ interface Props {
   onPageChange: (p: number) => void
   sort: string
   onSortChange: (sort: string) => void
+  /** True when the list is narrowed by any filter. */
+  filtered?: boolean
+  /** Makes tags clickable. */
+  onTagClick?: (tagId: string) => void
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -56,13 +61,36 @@ function CitationBadge({ count }: { count: number | null }) {
   return <span className="text-xs tabular-nums">{count.toLocaleString("tr-TR")}</span>
 }
 
+/** The first tags of an article; a click filters the list by that tag. */
+function TagList({ tags, max, onTagClick }: { tags: DBTag[]; max: number; onTagClick?: (id: string) => void }) {
+  if (tags.length === 0) return null
+  return (
+    <div className="flex flex-wrap gap-1">
+      {tags.slice(0, max).map((tag) => !onTagClick ? (
+        <Badge key={tag.id} variant="secondary" className="text-xs px-1.5 py-0">{tag.name}</Badge>
+      ) : (
+        <button key={tag.id} type="button" title={`"${tag.name}" ile filtrele`} onClick={() => onTagClick(tag.id)}>
+          <Badge variant="secondary" className="text-xs px-1.5 py-0 text-left hover:opacity-80 transition-opacity">
+            {tag.name}
+          </Badge>
+        </button>
+      ))}
+      {tags.length > max && (
+        <span title={tags.slice(max).map((tag) => tag.name).join(", ")}>
+          <Badge variant="outline" className="text-xs px-1.5 py-0">+{tags.length - max}</Badge>
+        </span>
+      )}
+    </div>
+  )
+}
+
 function SortIcon({ col, sort }: { col: string; sort: string }) {
   if (sort === `${col}_desc`) return <ChevronDown className="h-3 w-3 ml-0.5 inline" />
   if (sort === `${col}_asc`) return <ChevronUp className="h-3 w-3 ml-0.5 inline" />
   return <ChevronsUpDown className="h-3 w-3 ml-0.5 inline opacity-40" />
 }
 
-export function ArticleTable({ articles, isLoading, total, page, limit, onPageChange, sort, onSortChange }: Props) {
+export function ArticleTable({ articles, isLoading, total, page, limit, onPageChange, sort, onSortChange, filtered, onTagClick }: Props) {
   const { data: allFields = [] } = useQuery<FieldWithChildren[]>({
     queryKey: ["fields"],
     queryFn: () => fetchJson("/api/fields"),
@@ -96,6 +124,7 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
       await queryClient.invalidateQueries({ queryKey: ["articles"] })
       await queryClient.invalidateQueries({ queryKey: ["project"] })
       await queryClient.invalidateQueries({ queryKey: ["fields"] })
+      await queryClient.invalidateQueries({ queryKey: ["tags"] })
       await queryClient.invalidateQueries({ queryKey: ["activity-log"] })
       if (data?.driveDeleted === false) {
         toast.warning(data.warning ?? "Makale kaydı silindi, ancak Drive dosyası silinemedi")
@@ -128,10 +157,16 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
     return (
       <div className="flex flex-col items-center justify-center py-20 text-muted-foreground gap-2">
         <p className="text-lg font-medium">Makale bulunamadı</p>
-        <p className="text-sm">Filtreleri değiştirin veya yeni makale ekleyin</p>
-        <Button asChild className="mt-2" variant="outline">
-          <Link href="/articles/new">+ Makale Ekle</Link>
-        </Button>
+        <p className="text-sm">
+          {filtered ? "Bu filtrelere uyan makale yok" : "İlk makaleyi ekleyerek başlayın"}
+        </p>
+        {filtered ? (
+          <Button className="mt-2" variant="outline" onClick={clearFilters}>Filtreleri Temizle</Button>
+        ) : (
+          <Button asChild className="mt-2" variant="outline">
+            <Link href="/articles/new">+ Makale Ekle</Link>
+          </Button>
+        )}
       </div>
     )
   }
@@ -163,18 +198,7 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
                 </p>
               )}
               <p className="text-xs text-muted-foreground">{fieldPath}</p>
-              {(article.tags ?? []).length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {(article.tags ?? []).slice(0, 4).map((tag) => (
-                    <Badge key={(tag as { id: string }).id} variant="secondary" className="text-xs px-1.5 py-0">
-                      {(tag as { name: string }).name}
-                    </Badge>
-                  ))}
-                  {(article.tags ?? []).length > 4 && (
-                    <Badge variant="outline" className="text-xs px-1.5 py-0">+{(article.tags ?? []).length - 4}</Badge>
-                  )}
-                </div>
-              )}
+              <TagList tags={article.tags} max={4} onTagClick={onTagClick} />
               <div className="flex items-center gap-1 pt-1">
                 {article.citation_count !== null && (
                   <Badge variant="outline" className="text-xs px-1.5 h-6">
@@ -270,16 +294,7 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
                   <TableCell className="text-sm">{formatYear(article.year)}</TableCell>
                   <TableCell><span className="text-xs text-muted-foreground">{fieldPath}</span></TableCell>
                   <TableCell>
-                    <div className="flex flex-wrap gap-1">
-                      {(article.tags ?? []).slice(0, 3).map((tag) => (
-                        <Badge key={(tag as { id: string }).id} variant="secondary" className="text-xs px-1.5 py-0">
-                          {(tag as { name: string }).name}
-                        </Badge>
-                      ))}
-                      {(article.tags ?? []).length > 3 && (
-                        <Badge variant="outline" className="text-xs px-1.5 py-0">+{(article.tags ?? []).length - 3}</Badge>
-                      )}
-                    </div>
+                    <TagList tags={article.tags} max={3} onTagClick={onTagClick} />
                   </TableCell>
                   <TableCell><CitationBadge count={article.citation_count ?? null} /></TableCell>
                   <TableCell>
@@ -293,7 +308,9 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
                         </Badge>
                       )}
                       {article.project_count > 0 && (
-                        <Badge variant="outline" className="text-xs px-1.5 h-6">{article.project_count}P</Badge>
+                        <span title={`${article.project_count} projede kullanılıyor`}>
+                          <Badge variant="outline" className="text-xs px-1.5 h-6">{article.project_count}P</Badge>
+                        </span>
                       )}
                       <ReadStatusButton articleId={article.id} initialStatus={article.my_read_status} />
                       <Tooltip content="Projeye ekle">
@@ -386,7 +403,7 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
                 </DialogTitle>
                 <DialogDescription>
                   {deleteDialog.step === 1
-                    ? `"${truncate(deleteDialog.title, 80)}" kaydini silmek üzeresiniz.`
+                    ? `"${truncate(deleteDialog.title, 80)}" kaydını silmek üzeresiniz.`
                     : "Bu işlem geri alınamaz. Makale kaydı silinir ve PDF Google Drive üzerinden kalıcı olarak kaldırılır."}
                 </DialogDescription>
               </DialogHeader>

@@ -1,31 +1,10 @@
 import { NextResponse } from "next/server"
-import { unstable_cache } from "next/cache"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
 import { revalidateFields } from "@/lib/cache"
 import { createDriveFolder } from "@/lib/drive"
-import type { FieldWithChildren } from "@/types/database"
-
+import { getCachedFields } from "@/lib/fields-cache"
 import type { DBField } from "@/types/database"
-
-function buildFieldTree(flat: DBField[], parentId: string | null = null): FieldWithChildren[] {
-  return flat
-    .filter((f) => f.parent_id === parentId)
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((f) => ({ ...f, children: buildFieldTree(flat, f.id) }))
-}
-
-// Fields change rarely (only on create). Cache the tree server-side and
-// invalidate via a tag so every page load doesn't hit Supabase.
-const getCachedFields = unstable_cache(
-  async (): Promise<FieldWithChildren[]> => {
-    const { data, error } = await supabase.from("fields").select("*")
-    if (error) throw new Error(error.message)
-    return buildFieldTree(data ?? [])
-  },
-  ["fields-tree"],
-  { tags: ["fields"], revalidate: 300 }
-)
 
 export async function GET() {
   const session = await auth()

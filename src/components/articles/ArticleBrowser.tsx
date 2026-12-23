@@ -1,8 +1,7 @@
 "use client"
 
-import { useState } from "react"
-import { useSearchParams, useRouter, usePathname } from "next/navigation"
-import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { useEffect, useState } from "react"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { SlidersHorizontal, X, BookMarked, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -10,73 +9,30 @@ import { ArticleFilters } from "./ArticleFilters"
 import { ArticleTable } from "./ArticleTable"
 import { BibtexDialog } from "@/components/bibtex/BibtexDialog"
 import { articlesToBibtex, type ArticleForBibtex } from "@/lib/bibtex"
-import type { ArticleWithRelations } from "@/types/database"
-
-interface ArticlesResponse {
-  articles: ArticleWithRelations[]
-  total: number
-  page: number
-  limit: number
-  read_status_counts?: {
-    unread: number
-    reading: number
-    read: number
-  }
-}
+import { articlesQuery, filterParams, instantArticles } from "@/lib/article-query"
+import { cn } from "@/lib/utils"
+import { ActiveFilters } from "./ActiveFilters"
+import { rememberList } from "./BackToListLink"
+import { setFilters, toggleId, useArticleFilters } from "./useArticleFilters"
 
 export function ArticleBrowser() {
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [exportingBibtex, setExportingBibtex] = useState(false)
   const [bibtexDialog, setBibtexDialog] = useState<{ bibtex: string; filename: string } | null>(null)
-  const searchParams = useSearchParams()
-  const router = useRouter()
-  const pathname = usePathname()
+  const queryClient = useQueryClient()
+  const filters = useArticleFilters()
+  const { fieldId, tags, authors, orgs, yearMin, yearMax, q, readStatus, sort, page } = filters
 
-  const fieldId = searchParams.get("field_id") ?? ""
-  const tags = searchParams.get("tags") ?? ""
-  const authors = searchParams.get("authors") ?? ""
-  const orgs = searchParams.get("orgs") ?? ""
-  const yearMin = searchParams.get("year_min") ?? ""
-  const yearMax = searchParams.get("year_max") ?? ""
-  const q = searchParams.get("q") ?? ""
-  const readStatus = searchParams.get("read_status") ?? ""
-  const sort = searchParams.get("sort") ?? "added_at_desc"
-  const page = Math.max(1, Number(searchParams.get("page") ?? 1))
-
-  const { data, isLoading } = useQuery<ArticlesResponse>({
-    queryKey: ["articles", { fieldId, tags, authors, orgs, yearMin, yearMax, q, readStatus, sort, page }],
-    queryFn: async () => {
-      const params = new URLSearchParams()
-      if (fieldId) params.set("field_id", fieldId)
-      if (tags) params.set("tags", tags)
-      if (authors) params.set("authors", authors)
-      if (orgs) params.set("orgs", orgs)
-      if (yearMin) params.set("year_min", yearMin)
-      if (yearMax) params.set("year_max", yearMax)
-      if (q) params.set("q", q)
-      if (readStatus) params.set("read_status", readStatus)
-      if (sort !== "added_at_desc") params.set("sort", sort)
-      params.set("page", String(page))
-      const res = await fetch(`/api/articles?${params}`)
-      if (!res.ok) throw new Error("Makaleler yüklenemedi")
-      return res.json()
-    },
-    placeholderData: keepPreviousData,
+  // Shown until the server answers: the filtered list when it can be computed
+  // from what is loaded, otherwise the previous list, dimmed.
+  const instant = instantArticles(queryClient, filters)
+  const { data, isLoading, isError, isPlaceholderData, refetch } = useQuery({
+    ...articlesQuery(filters),
+    placeholderData: (previous) => instant ?? previous,
   })
+  const outdated = isPlaceholderData && !instant
 
-  const handlePageChange = (newPage: number) => {
-    const params = new URLSearchParams(searchParams.toString())
-    params.set("page", String(newPage))
-    router.push(`${pathname}?${params.toString()}`)
-  }
-
-  const handleSortChange = (newSort: string) => {
-    const params = new URLSearchParams(searchParams.toString())
-    if (newSort === "added_at_desc") params.delete("sort")
-    else params.set("sort", newSort)
-    params.delete("page")
-    router.push(`${pathname}?${params.toString()}`)
-  }
+  useEffect(() => rememberList(), [filters])
 
   const handleBibtexExport = async () => {
     setExportingBibtex(true)
@@ -84,17 +40,8 @@ export function ArticleBrowser() {
       const all: ArticleForBibtex[] = []
       let p = 1
       while (true) {
-        const params = new URLSearchParams()
-        if (fieldId) params.set("field_id", fieldId)
-        if (tags) params.set("tags", tags)
-        if (authors) params.set("authors", authors)
-        if (orgs) params.set("orgs", orgs)
-        if (yearMin) params.set("year_min", yearMin)
-        if (yearMax) params.set("year_max", yearMax)
-        if (q) params.set("q", q)
-        if (readStatus) params.set("read_status", readStatus)
+        const params = filterParams({ ...filters, page: p++ })
         params.set("limit", "100")
-        params.set("page", String(p++))
         const res = await fetch(`/api/articles?${params}`)
         if (!res.ok) throw new Error("Makaleler yüklenemedi")
         const d = await res.json() as { articles: ArticleForBibtex[]; total: number }
@@ -156,16 +103,28 @@ export function ArticleBrowser() {
               BibTeX Dışa Aktar
             </Button>
           </div>
-          <ArticleTable
-            articles={data?.articles ?? []}
-            isLoading={isLoading}
-            total={data?.total ?? 0}
-            page={page}
-            limit={data?.limit ?? 25}
-            onPageChange={handlePageChange}
-            sort={sort}
-            onSortChange={handleSortChange}
-          />
+          <ActiveFilters />
+          {isError && !data ? (
+            <div className="flex flex-col items-center gap-3 py-20 text-muted-foreground">
+              <p className="text-sm">Makaleler yüklenemedi</p>
+              <Button variant="outline" size="sm" onClick={() => refetch()}>Tekrar dene</Button>
+            </div>
+          ) : (
+            <div className={cn("transition-opacity", outdated && "opacity-50")} aria-busy={outdated}>
+              <ArticleTable
+                articles={data?.articles ?? []}
+                isLoading={isLoading}
+                total={data?.total ?? 0}
+                page={page}
+                limit={data?.limit ?? 25}
+                onPageChange={(next) => setFilters({ page: String(next) })}
+                sort={sort}
+                onSortChange={(next) => setFilters({ sort: next === "added_at_desc" ? "" : next })}
+                filtered={hasFilters}
+                onTagClick={(id) => toggleId("tags", id)}
+              />
+            </div>
+          )}
         </div>
       </div>
 

@@ -17,7 +17,7 @@ Araştırma grubunun ortak makale havuzu. PDF'leri Google Drive'da depolar, Supa
 | **Yapay zeka** | Kullanıcının kendi Claude API anahtarıyla makale ve proje sohbeti, istem iyileştirme |
 | **Referanslar** | Makalenin kaynakçası (OpenAlex / Crossref), havuzdaki makalelere bağlantı |
 | **Etiket & Kuruluş** | Çok boyutlu sınıflandırma, filtreler |
-| **Atıf sayısı** | Semantic Scholar entegrasyonu; makale detayında güncelleme butonu |
+| **Atıf sayısı** | OpenAlex'teki tam kayıttan (DOI / arXiv); 30 günde bir kendiliğinden güncellenir |
 | **Okuma durumu** | Kişisel `Okunmadı / Okunuyor / Okundu`; filtre ve sayaçlar |
 | **Yorumlar** | Makale detayında iç içe yorum; yorum sayısı rozeti |
 | **Bildirimler** | Alan/etiket/yazar aboneliği, yeni makale, yorum, alan işlemi onay/red, yeniden adlandırma, taşıma |
@@ -144,7 +144,6 @@ ALLOWED_EMAILS=           # Giriş yapabilenler (e-posta veya @alanadi); boşsa 
 
 # Opsiyonel
 CROSSREF_CONTACT_EMAIL=   # Crossref "polite pool" için e-posta (önerilir)
-SEMANTIC_SCHOLAR_API_KEY= # Atıf sayısı sorguları için
 AI_KEY_ENCRYPTION_SECRET= # Kullanıcı Claude anahtarlarını şifreler; boşsa NEXTAUTH_SECRET'tan türetilir
 ```
 
@@ -190,6 +189,8 @@ Body: { "dry_run": false }
 3. **Environment Variables** bölümünde `.env.local` değerlerini girin.
 4. Google Cloud Console → OAuth Client → production URL'yi redirect URI olarak ekleyin.
 5. `NEXTAUTH_URL` = `https://<your-domain>`.
+6. `vercel.json` içindeki `regions`, Supabase projesinin bölgesiyle aynı olmalı
+   (şu an Tokyo, `hnd1`). Uzak bölge her sorguyu yavaşlatır.
 
 > **Dosya boyutu sınırı:** Vercel Hobby'de istek gövdesi 4.5 MB ile sınırlıdır.
 > Büyük PDF'ler için Pro tier veya ayrı bir yükleme proxy gerekebilir.

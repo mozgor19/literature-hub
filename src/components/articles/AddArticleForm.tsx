@@ -403,6 +403,7 @@ export function AddArticleForm() {
       }
 
       await queryClient.invalidateQueries({ queryKey: ["articles"] })
+      await queryClient.invalidateQueries({ queryKey: ["tags"] })
       await queryClient.invalidateQueries({ queryKey: ["activity-log"] })
       router.push("/")
     } catch (err) {

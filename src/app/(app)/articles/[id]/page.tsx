@@ -6,12 +6,13 @@ import { Separator } from "@/components/ui/separator"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { CommentSection } from "@/components/comments/CommentSection"
-import { ArrowLeft, ExternalLink, Calendar, User, FolderOpen, GitBranch, Building2 } from "lucide-react"
+import { ExternalLink, Calendar, User, FolderOpen, GitBranch, Building2 } from "lucide-react"
 import Link from "next/link"
 import { formatDate } from "@/lib/utils"
 import { buildFieldPathFlat } from "@/lib/fields"
 import { BibtexArticleButton } from "@/components/bibtex/BibtexArticleButton"
 import { ReadStatusButton } from "@/components/articles/ReadStatusButton"
+import { BackToListLink } from "@/components/articles/BackToListLink"
 import { CitationRefreshButton } from "@/components/articles/CitationRefreshButton"
 import { MoveArticleButton } from "@/components/articles/MoveArticleButton"
 import { EditArticleButton } from "@/components/articles/EditArticleButton"
@@ -75,12 +76,7 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
   return (
     <div className="max-w-3xl mx-auto space-y-8">
       {/* Back */}
-      <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground">
-        <Link href="/articles">
-          <ArrowLeft className="h-4 w-4 mr-1" />
-          Makale Listesi
-        </Link>
-      </Button>
+      <BackToListLink />
 
       {/* Header */}
       <div className="space-y-3">
@@ -119,7 +115,9 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
           )}
           <span className="flex items-center gap-1">
             <FolderOpen className="h-3.5 w-3.5" />
-            {fieldPath}
+            {field
+              ? <Link href={`/articles?field_id=${field.id}`} className="hover:underline hover:text-foreground">{fieldPath}</Link>
+              : fieldPath}
           </span>
           {addedBy && (
             <span className="flex items-center gap-1">
@@ -132,9 +130,11 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
         {tags.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {tags.map((tag) => (
-              <Badge key={tag.id} variant="secondary" className="text-xs">
-                {tag.name}
-              </Badge>
+              <Link key={tag.id} href={`/articles?tags=${tag.id}`} title="Bu etiketteki makaleler">
+                <Badge variant="secondary" className="text-xs hover:opacity-80 transition-opacity">
+                  {tag.name}
+                </Badge>
+              </Link>
             ))}
           </div>
         )}

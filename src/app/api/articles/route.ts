@@ -4,11 +4,25 @@ import { supabase } from "@/lib/supabase"
 import { uploadFileToDrive, createDriveFolder, deleteFileFromDrive } from "@/lib/drive"
 import { enrichAuthors } from "@/lib/author-enrichment"
 import { bestLookup, type AuthorDetail } from "@/lib/metadata-lookup"
-import { collectSubtreeFieldIds } from "@/lib/fieldActions"
+import { getSubtreeFieldIds } from "@/lib/fields-cache"
+import { refreshStaleCitations, type CitedArticle } from "@/lib/citations"
 import { upsertNames } from "@/lib/upsert-names"
 import { safeExternalUrl } from "@/lib/url"
 import { ilikeAny } from "@/lib/postgrest"
 import { newArticleRecipients } from "@/lib/subscriptions"
+
+/** Matches no row: PostgREST has no "always false" filter. */
+const NO_ID = "00000000-0000-0000-0000-000000000000"
+
+/** A list row as the database returns it, before flattening. */
+interface ArticleRow extends CitedArticle {
+  article_tags: Array<{ tags: { id: string; name: string } | null }>
+  article_authors: Array<{ position: number; author: { id: string; name: string; profile_url: string | null } | null }>
+  article_organizations: Array<{ org: { id: string; name: string } | null }>
+  article_read_status: Array<{ status: "reading" | "read" }>
+  project_articles: Array<{ count: number }>
+  comments: Array<{ count: number }>
+}
 
 function extractDoi(input: string | null): string | null {
   if (!input) return null
@@ -30,17 +44,38 @@ async function removeUploadedFile(fileId: string): Promise<void> {
   }
 }
 
+/** IDs of the articles linked to every one of the given rows (AND semantics). */
+async function linkedToAll(
+  table: "article_tags" | "article_authors" | "article_organizations",
+  column: "tag_id" | "author_id" | "org_id",
+  ids: string[]
+): Promise<string[] | null> {
+  if (ids.length === 0) return null
+  const { data, error } = await supabase
+    .from(table).select(`article_id, linked:${column}`).in(column, ids) as unknown as {
+      data: Array<{ article_id: string; linked: string }> | null
+      error: { message: string } | null
+    }
+  if (error) throw new Error(error.message)
+  const linked = new Map<string, Set<string>>()
+  for (const row of data ?? []) {
+    linked.set(row.article_id, (linked.get(row.article_id) ?? new Set()).add(row.linked))
+  }
+  const wanted = new Set(ids).size
+  return [...linked].filter(([, set]) => set.size === wanted).map(([id]) => id)
+}
+
 export async function GET(request: Request) {
   const session = await auth()
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  const userId = session.user.id
 
   const { searchParams } = new URL(request.url)
+  const list = (key: string) => searchParams.get(key)?.split(",").filter(Boolean) ?? []
+  const number = (key: string) => (searchParams.get(key) ? Number(searchParams.get(key)) : null)
   const fieldId = searchParams.get("field_id")
-  const tagIds = searchParams.get("tags")?.split(",").filter(Boolean) ?? []
-  const authorIds = searchParams.get("authors")?.split(",").filter(Boolean) ?? []
-  const orgIds = searchParams.get("orgs")?.split(",").filter(Boolean) ?? []
-  const yearMin = searchParams.get("year_min") ? Number(searchParams.get("year_min")) : null
-  const yearMax = searchParams.get("year_max") ? Number(searchParams.get("year_max")) : null
+  const yearMin = number("year_min")
+  const yearMax = number("year_max")
   const q = searchParams.get("q")?.trim()
   const mine = searchParams.get("mine") === "1"
   const readStatusFilter = searchParams.get("read_status") ?? "" // "reading" | "read" | "unread" | ""
@@ -48,48 +83,6 @@ export async function GET(request: Request) {
   const page = Math.max(1, Number(searchParams.get("page") ?? 1))
   const limit = Math.min(100, Math.max(10, Number(searchParams.get("limit") ?? 25)))
   const offset = (page - 1) * limit
-
-  // Tag AND filter: intersect article IDs for each selected tag (all in parallel)
-  let tagFilteredIds: string[] | null = null
-  if (tagIds.length > 0) {
-    const tagResults = await Promise.all(
-      tagIds.map((tagId) =>
-        supabase.from("article_tags").select("article_id").eq("tag_id", tagId)
-      )
-    )
-    const sets = tagResults.map((r) => new Set((r.data ?? []).map((t) => t.article_id)))
-    tagFilteredIds = [...sets.reduce((a, b) => new Set([...a].filter((x) => b.has(x))), sets[0] ?? new Set<string>())]
-  }
-
-  // Author AND filter: same intersection semantics as tags
-  let authorFilteredIds: string[] | null = null
-  if (authorIds.length > 0) {
-    const authorResults = await Promise.all(
-      authorIds.map((authorId) =>
-        supabase.from("article_authors").select("article_id").eq("author_id", authorId)
-      )
-    )
-    const sets = authorResults.map((r) => new Set((r.data ?? []).map((t) => t.article_id)))
-    authorFilteredIds = [...sets.reduce((a, b) => new Set([...a].filter((x) => b.has(x))), sets[0] ?? new Set<string>())]
-  }
-
-  // Org AND filter
-  let orgFilteredIds: string[] | null = null
-  if (orgIds.length > 0) {
-    const orgResults = await Promise.all(
-      orgIds.map((orgId) =>
-        supabase.from("article_organizations").select("article_id").eq("org_id", orgId)
-      )
-    )
-    const sets = orgResults.map((r) => new Set((r.data ?? []).map((t) => t.article_id)))
-    orgFilteredIds = [...sets.reduce((a, b) => new Set([...a].filter((x) => b.has(x))), sets[0] ?? new Set<string>())]
-  }
-
-  // Field filter: include all descendants at any depth, unless `direct=1`
-  let fieldIds: string[] | null = null
-  if (fieldId) {
-    fieldIds = searchParams.get("direct") === "1" ? [fieldId] : await collectSubtreeFieldIds(fieldId)
-  }
 
   const sortMap: Record<string, { column: string; ascending: boolean; nullsFirst?: boolean }> = {
     added_at_desc:        { column: "added_at", ascending: false },
@@ -101,148 +94,99 @@ export async function GET(request: Request) {
   }
   const { column: sortCol, ascending: sortAsc, nullsFirst } = sortMap[sort] ?? sortMap["added_at_desc"]
 
-  let query = supabase
-    .from("articles")
-    .select(
-      `id, title, authors, year, source_url, notes, git_repo_url, drive_web_link, drive_folder_path, field_id, added_at, added_by,
-      citation_count, citation_count_source, citation_count_updated_at,
-      field:fields!field_id(id, name, parent_id),
-      article_tags(tag_id, tags(id, name)),
-      added_by_user:users!added_by(id, name, email)`,
-      { count: "exact" }
-    )
-    .order(sortCol, { ascending: sortAsc, nullsFirst: nullsFirst ?? undefined })
-    .order("id") // tie-breaker: keeps paging stable when sort values are equal
-    .range(offset, offset + limit - 1)
-
-  if (fieldIds) query = query.in("field_id", fieldIds)
-  if (tagFilteredIds !== null) {
-    query = query.in(
-      "id",
-      tagFilteredIds.length > 0 ? tagFilteredIds : ["00000000-0000-0000-0000-000000000000"]
-    )
-  }
-  if (authorFilteredIds !== null) {
-    query = query.in(
-      "id",
-      authorFilteredIds.length > 0 ? authorFilteredIds : ["00000000-0000-0000-0000-000000000000"]
-    )
-  }
-  if (orgFilteredIds !== null) {
-    query = query.in(
-      "id",
-      orgFilteredIds.length > 0 ? orgFilteredIds : ["00000000-0000-0000-0000-000000000000"]
-    )
-  }
-  if (yearMin !== null) query = query.gte("year", yearMin)
-  if (yearMax !== null) query = query.lte("year", yearMax)
-  if (mine) query = query.eq("added_by", session.user.id)
-  if (q) query = query.or(ilikeAny(["title", "authors", "abstract"], q))
-
-  // Read-status filter — scoped strictly to requesting user
-  if (readStatusFilter === "reading" || readStatusFilter === "read") {
-    const { data: rsData } = await supabase
-      .from("article_read_status")
-      .select("article_id")
-      .eq("user_id", session.user.id)
-      .eq("status", readStatusFilter)
-    const ids = (rsData ?? []).map((r) => r.article_id)
-    query = query.in("id", ids.length > 0 ? ids : ["00000000-0000-0000-0000-000000000000"])
-  } else if (readStatusFilter === "unread") {
-    const { data: rsData } = await supabase
-      .from("article_read_status")
-      .select("article_id")
-      .eq("user_id", session.user.id)
-    const readIds = (rsData ?? []).map((r) => r.article_id)
-    if (readIds.length > 0) {
-      query = query.not("id", "in", `(${readIds.join(",")})`)
-    }
-    // If readIds is empty, all articles are unread — no extra filter needed
-  }
-
-  // The status counters don't depend on the page contents: fetch them alongside.
-  const [{ data, error, count }, totalArticlesResult, allReadStatusResult] = await Promise.all([
-    query,
-    supabase.from("articles").select("id", { count: "exact", head: true }),
-    supabase.from("article_read_status").select("status").eq("user_id", session.user.id),
-  ])
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-
-  // Fetch project counts, comment counts, normalized authors, and orgs in parallel
-  const articleIds = (data ?? []).map((a) => a.id)
-  const projectCountMap: Record<string, number> = {}
-  const commentCountMap: Record<string, number> = {}
-  const authorMap: Record<string, Array<{ id: string; name: string; profile_url: string | null }>> = {}
-  const orgMap: Record<string, Array<{ id: string; name: string }>> = {}
-  const readStatusMap: Record<string, "reading" | "read"> = {}
-  if (articleIds.length > 0) {
-    const [pcResult, ccResult, aaResult, aoResult, rsResult] = await Promise.all([
-      supabase.from("project_articles").select("article_id").in("article_id", articleIds),
-      supabase.from("comments").select("article_id").in("article_id", articleIds).eq("is_deleted", false),
-      supabase
-        .from("article_authors")
-        .select("article_id, position, author:authors!author_id(id, name, profile_url)")
-        .in("article_id", articleIds)
-        .order("position"),
-      supabase
-        .from("article_organizations")
-        .select("article_id, org:organizations!org_id(id, name)")
-        .in("article_id", articleIds),
-      supabase
-        .from("article_read_status")
-        .select("article_id, status")
-        .eq("user_id", session.user.id)
-        .in("article_id", articleIds),
+  try {
+    // Every round trip to the database costs, so all lookups the main query
+    // depends on run together, and the main query embeds everything a row shows.
+    const readStatusPromise = supabase
+      .from("article_read_status").select("article_id, status").eq("user_id", userId)
+      .then(({ data }) => data ?? [])
+    const totalPromise = supabase
+      .from("articles").select("id", { count: "exact", head: true })
+      .then(({ count }) => count ?? 0)
+    const [tagged, authored, affiliated, fieldIds, filterStatuses] = await Promise.all([
+      linkedToAll("article_tags", "tag_id", list("tags")),
+      linkedToAll("article_authors", "author_id", list("authors")),
+      linkedToAll("article_organizations", "org_id", list("orgs")),
+      // All descendants at any depth, unless `direct=1`
+      fieldId
+        ? searchParams.get("direct") === "1" ? [fieldId] : getSubtreeFieldIds(fieldId)
+        : null,
+      readStatusFilter ? readStatusPromise : [],
     ])
-    ;(pcResult.data ?? []).forEach((row) => {
-      projectCountMap[row.article_id] = (projectCountMap[row.article_id] ?? 0) + 1
+
+    let query = supabase
+      .from("articles")
+      .select(
+        `id, title, authors, year, source_url, notes, git_repo_url, drive_web_link, drive_folder_path, field_id, added_at, added_by,
+        citation_count, citation_count_source, citation_count_updated_at,
+        field:fields!field_id(id, name, parent_id),
+        article_tags(tag_id, tags(id, name)),
+        added_by_user:users!added_by(id, name, email),
+        article_authors(position, author:authors!author_id(id, name, profile_url)),
+        article_organizations(org:organizations!org_id(id, name)),
+        article_read_status(status),
+        project_articles(count),
+        comments(count)`,
+        { count: "exact" }
+      )
+      .eq("article_read_status.user_id", userId)
+      .eq("comments.is_deleted", false)
+      .order(sortCol, { ascending: sortAsc, nullsFirst: nullsFirst ?? undefined })
+      .order("id") // tie-breaker: keeps paging stable when sort values are equal
+      .range(offset, offset + limit - 1)
+
+    if (fieldIds) query = query.in("field_id", fieldIds)
+    for (const ids of [tagged, authored, affiliated]) {
+      if (ids) query = query.in("id", ids.length > 0 ? ids : [NO_ID])
+    }
+    if (yearMin !== null) query = query.gte("year", yearMin)
+    if (yearMax !== null) query = query.lte("year", yearMax)
+    if (mine) query = query.eq("added_by", userId)
+    if (q) query = query.or(ilikeAny(["title", "authors", "abstract"], q))
+
+    // Read-status filter — scoped strictly to requesting user
+    if (readStatusFilter === "reading" || readStatusFilter === "read") {
+      const ids = filterStatuses.filter((r) => r.status === readStatusFilter).map((r) => r.article_id)
+      query = query.in("id", ids.length > 0 ? ids : [NO_ID])
+    } else if (readStatusFilter === "unread" && filterStatuses.length > 0) {
+      query = query.not("id", "in", `(${filterStatuses.map((r) => r.article_id).join(",")})`)
+    }
+
+    const [{ data, error, count }, articleCount, statuses] = await Promise.all([
+      query, totalPromise, readStatusPromise,
+    ])
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+    const articles = ((data ?? []) as unknown as ArticleRow[]).map((row) => {
+      const { article_authors, article_organizations, article_read_status, project_articles, comments, ...article } = row
+      return {
+        ...article,
+        tags: article.article_tags.map((at) => at.tags).filter(Boolean),
+        project_count: project_articles[0]?.count ?? 0,
+        comment_count: comments[0]?.count ?? 0,
+        normalized_authors: article_authors
+          .sort((a, b) => a.position - b.position).map((a) => a.author).filter(Boolean),
+        organizations: article_organizations.map((o) => o.org).filter(Boolean),
+        my_read_status: article_read_status[0]?.status ?? "unread",
+      }
     })
-    ;(ccResult.data ?? []).forEach((row) => {
-      commentCountMap[row.article_id] = (commentCountMap[row.article_id] ?? 0) + 1
+
+    // Missing or old citation counts are filled in after the answer is sent.
+    after(() => refreshStaleCitations(articles))
+
+    const reading = statuses.filter((row) => row.status === "reading").length
+    const read = statuses.filter((row) => row.status === "read").length
+    return NextResponse.json({
+      articles,
+      total: count ?? 0,
+      page,
+      limit,
+      read_status_counts: { unread: Math.max(0, articleCount - reading - read), reading, read },
     })
-    ;(aaResult.data ?? []).forEach((row) => {
-      const a = row.author as { id: string; name: string; profile_url: string | null } | null
-      if (!a) return
-      if (!authorMap[row.article_id]) authorMap[row.article_id] = []
-      authorMap[row.article_id].push({ id: a.id, name: a.name, profile_url: a.profile_url ?? null })
-    })
-    ;(aoResult.data ?? []).forEach((row) => {
-      const o = row.org as { id: string; name: string } | null
-      if (!o) return
-      if (!orgMap[row.article_id]) orgMap[row.article_id] = []
-      orgMap[row.article_id].push({ id: o.id, name: o.name })
-    })
-    ;(rsResult.data ?? []).forEach((row) => {
-      readStatusMap[row.article_id] = row.status as "reading" | "read"
-    })
+  } catch (err) {
+    console.error("Article list failed:", err)
+    return NextResponse.json({ error: "Makaleler yüklenemedi" }, { status: 500 })
   }
-
-  const articles = (data ?? []).map((a) => ({
-    ...a,
-    tags: (a.article_tags ?? []).map((at: { tags: unknown }) => at.tags).filter(Boolean),
-    project_count: projectCountMap[a.id] ?? 0,
-    comment_count: commentCountMap[a.id] ?? 0,
-    normalized_authors: authorMap[a.id] ?? [],
-    organizations: orgMap[a.id] ?? [],
-    my_read_status: (readStatusMap[a.id] ?? "unread") as "unread" | "reading" | "read",
-  }))
-
-  const readingCount = (allReadStatusResult.data ?? []).filter((row) => row.status === "reading").length
-  const readCount = (allReadStatusResult.data ?? []).filter((row) => row.status === "read").length
-  const articleCount = totalArticlesResult.count ?? 0
-  const readStatusCounts = {
-    unread: Math.max(0, articleCount - readingCount - readCount),
-    reading: readingCount,
-    read: readCount,
-  }
-
-  return NextResponse.json({
-    articles,
-    total: count ?? 0,
-    page,
-    limit,
-    read_status_counts: readStatusCounts,
-  })
 }
 
 export async function POST(request: Request) {

@@ -14,6 +14,12 @@ interface Props {
   updatedAt: string | null
 }
 
+const SOURCE_LABELS: Record<string, string> = {
+  openalex: "OpenAlex",
+  crossref: "Crossref",
+  semanticscholar: "Semantic Scholar",
+}
+
 function formatCount(n: number): string {
   return n.toLocaleString("tr-TR")
 }
@@ -33,9 +39,9 @@ export function CitationRefreshButton({ articleId, citationCount, source, update
         toast.error(data.error ?? "Atıf sayısı alınamadı")
         return
       }
+      toast.success(data.citation_count === count ? "Atıf sayısı güncel" : "Atıf sayısı güncellendi")
       setCount(data.citation_count ?? null)
       setSrc(data.citation_count_source ?? null)
-      toast.success("Atıf sayısı güncellendi")
       router.refresh()
     } catch {
       toast.error("Atıf sayısı alınamadı")
@@ -44,15 +50,10 @@ export function CitationRefreshButton({ articleId, citationCount, source, update
     }
   }
 
-  const sourceLabel =
-    src === "semanticscholar"
-      ? "Semantic Scholar"
-      : src === "openalex"
-        ? "OpenAlex"
-        : src === "crossref"
-          ? "Crossref"
-          : src ?? ""
-  const tooltipText = updatedAt
+  // Stored as "openalex:W123"; older rows hold only the service name.
+  const service = src?.split(":")[0] ?? ""
+  const sourceLabel = SOURCE_LABELS[service] ?? service
+  const tooltipText = updatedAt && count !== null
     ? `${sourceLabel} · ${new Date(updatedAt).toLocaleDateString("tr-TR")}`
     : "Atıf verisi yok"
 

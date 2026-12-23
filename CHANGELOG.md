@@ -20,13 +20,22 @@ ve [Semantic Versioning](https://semver.org/spec/v2.0.0.html) şemasını kullan
 - **CI ve QA iş akışları**, issue / PR şablonları, birim testleri (#4).
 - `ALLOWED_EMAILS` ile giriş izni listesi.
 
+- **Aranabilir etiket filtresi**: kullanım sayılarıyla; tablodaki ve makale sayfasındaki etiketler tıklanabilir.
+- Etkin filtreler listenin üstünde tek tek kaldırılabiliyor; makaleden dönünce filtreler korunuyor.
+- Alanlar sayfasında makale sayıları; alan işlemleri tek menüde.
+
 ### Fixed
+- **Atıf sayısı** tam kayıttan (DOI / arXiv → OpenAlex) alınıyor ve o kayda sabitleniyor;
+  30 gün boyunca değişmiyor, sonra yalnızca artabiliyor. Eski değerler kendiliğinden düzeltiliyor.
+- Otomatik etiketlerde "context (archaeology)" gibi ilgisiz kavramlar.
 - Makale silinince boş sanılan üst alanla birlikte iç içe klasörlerdeki PDF'lerin silinebilmesi.
 - Yenilemede değişen atıf sayısı: kaynak sabitlendi, hata durumunda eski değer korunuyor.
 - Yazar güncellemesi yarıda kalırsa makale artık yazarsız kalmıyor.
 - Alan işlemlerinde yarım kalan Drive / veritabanı değişiklikleri geri alınıyor.
 
 ### Changed
+- Sunucu, veritabanıyla aynı bölgede çalışıyor (`vercel.json`: Tokyo).
+- Makale listesi veritabanına tek gidişle geliyor; alan, etiket ve yazar seçimi anında uygulanıyor.
 - Drive istemcisi yalnızca gereken modülü yüklüyor; sorgular paralelleştirildi, arama gecikmeli.
 - Google erişim token'ı artık tarayıcıya gönderilmiyor.
 - Güvenlik güncellemeleri: `next` 16.5.3, `next-auth` 5.0.0-beta.32 ve bağımlılıkları.

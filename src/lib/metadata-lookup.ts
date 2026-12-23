@@ -305,7 +305,7 @@ interface OpenAlexWork {
     landing_page_url?: string | null
     source?: { display_name?: string | null } | null
   } | null
-  concepts?: Array<{ display_name?: string | null; score?: number | null }>
+  keywords?: Array<{ display_name?: string | null; score?: number | null }>
 }
 
 function parseOpenAlex(work: OpenAlexWork, source: Extract<LookupSource, "openalex" | "openalex-title">): LookupResult {
@@ -330,10 +330,12 @@ function parseOpenAlex(work: OpenAlexWork, source: Extract<LookupSource, "openal
     .filter(Boolean) as AuthorDetail[]
 
   const authors = authorDetails.length > 0 ? authorDetails.map((detail) => detail.name).join(", ") : null
-  const tags = uniqueTags((work.concepts ?? [])
-    .filter((concept) => (concept.score ?? 0) >= 0.3)
-    .map((concept) => concept.display_name ?? "")
-    .slice(0, 8))
+  // Keywords describe the paper itself; OpenAlex "concepts" gave tags like "context (archaeology)".
+  const tags = uniqueTags((work.keywords ?? [])
+    .filter((keyword) => (keyword.score ?? 0) >= 0.5)
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+    .slice(0, 6)
+    .map((keyword) => keyword.display_name ?? ""))
   const doi = work.doi ? cleanDoi(work.doi.replace(/^https?:\/\/doi\.org\//i, "")) : null
   const journal = work.primary_location?.source?.display_name?.trim() ?? null
   const sourceUrl = work.primary_location?.landing_page_url?.trim() ?? (doi ? `https://doi.org/${doi}` : null)
@@ -383,7 +385,7 @@ export async function lookupOpenAlexByDoi(doi: string): Promise<LookupResult | n
     const params = new URLSearchParams({
       filter: `doi:https://doi.org/${doi}`,
       "per-page": "1",
-      select: "id,doi,title,publication_year,abstract_inverted_index,authorships,primary_location,concepts",
+      select: "id,doi,title,publication_year,abstract_inverted_index,authorships,primary_location,keywords",
     })
     const [work] = await fetchOpenAlexWorks(params)
     if (!work) return null
@@ -404,7 +406,7 @@ export async function lookupOpenAlexByTitle(title: string): Promise<LookupResult
     const params = new URLSearchParams({
       search: title,
       "per-page": "3",
-      select: "id,doi,title,publication_year,abstract_inverted_index,authorships,primary_location,concepts",
+      select: "id,doi,title,publication_year,abstract_inverted_index,authorships,primary_location,keywords",
     })
     const works = await fetchOpenAlexWorks(params)
     for (const work of works) {

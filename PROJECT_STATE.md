@@ -81,7 +81,7 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 - Otomatik metadata: heuristik PDF parse + Crossref/arXiv API lookup
 - Duplicate tespiti: DOI tam + başlık benzerliği uyarısı (engellemez)
 - BibTeX dışa aktarım: tek makale veya filtreli liste
-- Atıf sayısı: Semantic Scholar; manuel güncelleme butonu
+- Atıf sayısı: OpenAlex tam kaydına sabit (`lib/citations.ts`), 30 günde bir güncellenir
 - Makale düzenleme, silme (Drive dosyası + DB + orphan tag temizliği)
 - Git repo URL alanı
 
@@ -147,7 +147,6 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 | `ADMIN_EMAILS` | ✓ | Virgülle ayrılmış adminler |
 | `ALLOWED_EMAILS` | önerilir | Giriş izni listesi; boşsa herkes girebilir |
 | `AI_KEY_ENCRYPTION_SECRET` | önerilir | Kullanıcı Claude anahtarlarını şifreler |
-| `SEMANTIC_SCHOLAR_API_KEY` | opsiyonel | Atıf sorguları |
 | `CROSSREF_CONTACT_EMAIL` | önerilir | Polite pool UA header |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | opsiyonel | Service account (öncelikli Drive) |
 

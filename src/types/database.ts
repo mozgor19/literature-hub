@@ -236,6 +236,11 @@ export interface NotificationWithDetails extends DBNotification {
 
 export type ReadStatus = "unread" | "reading" | "read"
 
+export type TagWithCount = Pick<DBTag, "id" | "name"> & { article_count: number }
+
+/** An article as listed under its field on the fields page. */
+export type FieldArticle = Pick<DBArticle, "id" | "title" | "year" | "field_id">
+
 export interface ArticleWithRelations extends DBArticle {
   tags: DBTag[]
   field: (DBField & { parent?: DBField | null }) | null

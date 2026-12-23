@@ -1,11 +1,13 @@
 "use client"
 
-import { useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
+import Link from "next/link"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
   FolderOpen, FolderClosed, Plus, Loader2,
   ChevronDown, ChevronRight, Trash2, Pencil, Check, X, ArrowUpFromLine, FolderInput,
+  MoreHorizontal, List,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -13,15 +15,29 @@ import { Card, CardContent } from "@/components/ui/card"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog"
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip } from "@/components/ui/tooltip"
-import type { FieldWithChildren } from "@/types/database"
+import type { FieldArticle, FieldWithChildren } from "@/types/database"
 import { MoveUpDeleteDialog } from "./MoveUpDeleteDialog"
 import { PendingFieldActionsPanel } from "./PendingFieldActionsPanel"
 import { FieldPathInput } from "./FieldPathInput"
 import { FieldArticles } from "./FieldArticles"
 import { MoveFieldDialog } from "./MoveFieldDialog"
 import { fetchJson } from "@/lib/fetch-json"
+
+interface FieldArticlesState {
+  byField: Map<string, FieldArticle[]>
+  state: "loading" | "error" | "ready"
+  retry: () => void
+}
+
+/** Articles in the field and everything below it. */
+function countArticles(field: FieldWithChildren, byField: Map<string, FieldArticle[]>): number {
+  return field.children.reduce((sum, child) => sum + countArticles(child, byField), byField.get(field.id)?.length ?? 0)
+}
 
 // ── Recursive field node ──────────────────────────────────────────────────────
 
@@ -37,6 +53,7 @@ function FieldNode({
   onMove,
   deletingId,
   renamingId,
+  articles,
 }: {
   field: FieldWithChildren
   depth: number
@@ -49,7 +66,9 @@ function FieldNode({
   onMove: (field: FieldWithChildren) => void
   deletingId: string | null
   renamingId: string | null
+  articles: FieldArticlesState
 }) {
+  const articleCount = countArticles(field, articles.byField)
   const isExpanded = expanded.has(field.id)
   const hasChildren = field.children.length > 0
 
@@ -60,7 +79,8 @@ function FieldNode({
   const startEdit = () => {
     setEditValue(field.name)
     setEditing(true)
-    setTimeout(() => inputRef.current?.focus(), 0)
+    // After the menu that started the edit has closed
+    setTimeout(() => inputRef.current?.focus(), 50)
   }
 
   const cancelEdit = () => {
@@ -113,10 +133,8 @@ function FieldNode({
             </span>
           )}
 
-          {!editing && field.children.length > 0 && (
-            <span className="text-xs text-muted-foreground ml-1 hidden sm:inline">
-              ({field.children.length})
-            </span>
+          {!editing && articleCount > 0 && (
+            <span className="text-xs text-muted-foreground ml-1 shrink-0">{articleCount} makale</span>
           )}
         </button>
 
@@ -145,16 +163,6 @@ function FieldNode({
           </>
         ) : (
           <>
-            {/* Rename — herkes yapabilir */}
-            <Tooltip content="Alanı yeniden adlandır">
-              <Button
-                variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0"
-                onClick={startEdit}
-              >
-                <Pencil className="h-3.5 w-3.5" />
-              </Button>
-            </Tooltip>
-
             <Tooltip content="Bu alanın altına yeni bir alt alan ekle">
               <Button
                 variant="ghost" size="sm" className="gap-1 text-xs h-7 shrink-0"
@@ -165,43 +173,53 @@ function FieldNode({
               </Button>
             </Tooltip>
 
-            {/* Taşı — herkes yapabilir */}
-            <Tooltip content="Alanı başka bir alanın altına taşı">
-              <Button
-                variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0"
-                onClick={() => onMove(field)}
-              >
-                <FolderInput className="h-3.5 w-3.5" />
-              </Button>
-            </Tooltip>
-
-            {/* Sil (boş alan) — herkes yapabilir */}
-            {field.children.length === 0 && (
-              <Tooltip content="Alanı ve Drive klasörünü sil">
+            {/* Everyone may use all of these; the server asks owners for approval where needed */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
                 <Button
-                  variant="ghost" size="icon"
-                  className="h-7 w-7 text-muted-foreground hover:text-destructive shrink-0"
+                  variant="ghost" size="icon" aria-label={`${field.name} işlemleri`}
+                  className="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0"
                   disabled={deletingId === field.id}
-                  onClick={() => onDelete(field.id, field.name)}
                 >
                   {deletingId === field.id
                     ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    : <Trash2 className="h-3.5 w-3.5" />}
+                    : <MoreHorizontal className="h-4 w-4" />}
                 </Button>
-              </Tooltip>
-            )}
-            {/* Taşı-ve-sil (içerikli alt alan) — herkes yapabilir */}
-            {field.parent_id && (
-              <Tooltip content="İçeriği üst alana taşı ve bu alanı sil">
-                <Button
-                  variant="ghost" size="icon"
-                  className="h-7 w-7 text-muted-foreground hover:text-amber-600 shrink-0"
-                  onClick={() => onMoveUpDelete(field.id, field.name)}
-                >
-                  <ArrowUpFromLine className="h-3.5 w-3.5" />
-                </Button>
-              </Tooltip>
-            )}
+              </DropdownMenuTrigger>
+              {/* Focus goes to the rename box or the dialog that was opened, not back to the button */}
+              <DropdownMenuContent align="end" onCloseAutoFocus={(e) => e.preventDefault()}>
+                <DropdownMenuItem asChild>
+                  <Link href={`/articles?field_id=${field.id}`}>
+                    <List className="h-3.5 w-3.5 mr-2" />
+                    Makaleleri listele
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={startEdit}>
+                  <Pencil className="h-3.5 w-3.5 mr-2" />
+                  Yeniden adlandır
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => onMove(field)}>
+                  <FolderInput className="h-3.5 w-3.5 mr-2" />
+                  Başka bir alana taşı
+                </DropdownMenuItem>
+                {(field.parent_id || field.children.length === 0) && <DropdownMenuSeparator />}
+                {field.parent_id && (
+                  <DropdownMenuItem onSelect={() => onMoveUpDelete(field.id, field.name)}>
+                    <ArrowUpFromLine className="h-3.5 w-3.5 mr-2" />
+                    İçeriği üst alana taşı ve sil
+                  </DropdownMenuItem>
+                )}
+                {field.children.length === 0 && (
+                  <DropdownMenuItem
+                    className="text-destructive focus:text-destructive"
+                    onSelect={() => onDelete(field.id, field.name)}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 mr-2" />
+                    Alanı ve Drive klasörünü sil
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </>
         )}
       </div>
@@ -223,9 +241,16 @@ function FieldNode({
               onMove={onMove}
               deletingId={deletingId}
               renamingId={renamingId}
+              articles={articles}
             />
           ))}
-          <FieldArticles fieldId={field.id} depth={depth} hasChildren={hasChildren} />
+          <FieldArticles
+            articles={articles.byField.get(field.id) ?? []}
+            state={articles.state}
+            onRetry={articles.retry}
+            depth={depth}
+            hasChildren={hasChildren}
+          />
         </div>
       )}
     </div>
@@ -251,6 +276,25 @@ export function FieldTree() {
     queryKey: ["fields"],
     queryFn: () => fetchJson("/api/fields"),
   })
+
+  // Under "articles", so every change to an article also refreshes this list.
+  const { data: allArticles, isError, refetch } = useQuery<FieldArticle[]>({
+    queryKey: ["articles", "by-field"],
+    queryFn: () => fetchJson("/api/fields/articles"),
+  })
+  const articles = useMemo<FieldArticlesState>(() => {
+    const byField = new Map<string, FieldArticle[]>()
+    for (const article of allArticles ?? []) {
+      const list = byField.get(article.field_id)
+      if (list) list.push(article)
+      else byField.set(article.field_id, [article])
+    }
+    return {
+      byField,
+      state: allArticles ? "ready" : isError ? "error" : "loading",
+      retry: () => void refetch(),
+    }
+  }, [allArticles, isError, refetch])
 
   const toggleExpand = (id: string) => {
     setExpanded((prev) => {
@@ -384,6 +428,7 @@ export function FieldTree() {
                 onMove={setMoveTarget}
                 deletingId={deletingId}
                 renamingId={renamingId}
+                articles={articles}
               />
             ))}
           </div>

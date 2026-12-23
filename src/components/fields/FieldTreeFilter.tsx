@@ -11,10 +11,12 @@ interface Props {
   /** Selected field ID; "" means all fields. */
   value: string
   onChange: (fieldId: string) => void
+  /** Called when the pointer or the focus reaches a field, before any click. */
+  onHover?: (fieldId: string) => void
 }
 
 /** Collapsible field tree: the arrow opens a branch, the name filters by it. */
-export function FieldTreeFilter({ fields, value, onChange }: Props) {
+export function FieldTreeFilter({ fields, value, onChange, onHover }: Props) {
   // Explicit open/closed choices; the path to the selected field is open by default.
   const [toggled, setToggled] = useState<Record<string, boolean>>({})
   const selectedPath = new Set(value ? fieldAncestry(value, fields) : [])
@@ -47,6 +49,8 @@ export function FieldTreeFilter({ fields, value, onChange }: Props) {
             aria-pressed={selected}
             title={field.name}
             className={cn("flex-1 truncate py-1 pr-2 text-left text-sm", selected && "font-medium text-primary")}
+            onPointerEnter={() => onHover?.(field.id)}
+            onFocus={() => onHover?.(field.id)}
             onClick={() => {
               setToggled((prev) => ({ ...prev, [field.id]: true }))
               onChange(field.id)

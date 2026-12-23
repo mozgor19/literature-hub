@@ -44,3 +44,16 @@ export function fieldAncestry(id: string, nodes: FieldWithChildren[]): string[] 
   }
   return []
 }
+
+/** IDs of a field and everything below it. */
+export function fieldSubtree(id: string, nodes: FieldWithChildren[]): string[] {
+  const collect = (node: FieldWithChildren): string[] => [node.id, ...node.children.flatMap(collect)]
+  const find = (list: FieldWithChildren[]): FieldWithChildren | undefined => {
+    for (const node of list) {
+      const found = node.id === id ? node : find(node.children)
+      if (found) return found
+    }
+  }
+  const field = find(nodes)
+  return field ? collect(field) : [id]
+}
