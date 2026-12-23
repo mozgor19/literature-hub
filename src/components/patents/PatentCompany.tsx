@@ -149,7 +149,7 @@ export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string;
         { name: "logo_url", label: "Logo bağlantısı", type: "url", initial: company?.logo_url, placeholder: "https://…" },
       ] }
       case "roadmap": return { title: "Yol Haritası Makalesi", description: d.draft
-        ? "Claude'un patentlerden hazırladığı taslak. Kontrol edip düzenleyin; Kaydet'e basana kadar yayımlanmaz."
+        ? "Yapay zekânın patentlerden hazırladığı taslak. Kontrol edip düzenleyin; Kaydet'e basana kadar yayımlanmaz."
         : "Markdown ve $LaTeX$ desteklenir.", fields: [
         { name: "roadmap_content", label: "Metin", type: "textarea", rows: 16, initial: d.draft ?? company?.roadmap_content },
       ] }
@@ -215,13 +215,13 @@ export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string;
             <p className="text-sm text-muted-foreground">
               Bu yazı otomatik gelmez, ekipten biri yazar: şirket hangi teknolojilere yöneliyor, patentleri neyi gösteriyor?
               {patents.length > 0
-                ? " Sıfırdan başlamak istemezseniz Claude, buradaki patentlerden bir taslak hazırlayabilir."
-                : " Önce patent eklerseniz Claude bunlardan bir taslak da hazırlayabilir."}
+                ? " Sıfırdan başlamak istemezseniz yapay zekâ, buradaki patentlerden bir taslak hazırlayabilir."
+                : " Önce patent eklerseniz yapay zekâ bunlardan bir taslak da hazırlayabilir."}
             </p>
             {patents.length > 0 && (
               <Button size="sm" variant="outline" className="gap-1.5" onClick={draftRoadmap} disabled={drafting}>
                 {drafting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                {drafting ? "Taslak hazırlanıyor…" : "Claude ile taslak hazırla"}
+                {drafting ? "Taslak hazırlanıyor…" : "Yapay zekâ ile taslak hazırla"}
               </Button>
             )}
           </div>

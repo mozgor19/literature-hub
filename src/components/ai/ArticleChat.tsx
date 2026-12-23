@@ -11,7 +11,7 @@ import { postStream } from "@/lib/read-stream"
 
 interface Message { role: "user" | "assistant"; content: string }
 
-/** Chat about one article with the user's own Claude key. Not stored on the server. */
+/** Chat about one article with the user's own AI key. Not stored on the server. */
 export function ArticleChat({ articleId }: { articleId: string }) {
   const [open, setOpen] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
@@ -57,7 +57,7 @@ export function ArticleChat({ articleId }: { articleId: string }) {
       {open && (
         <div className="space-y-3">
           <p className="text-xs text-muted-foreground">
-            Kendi Claude API anahtarınız kullanılır. Asistan makalenin tam metnini değil; başlık, özet ve notlarınızı görür.
+            Profilinizdeki yapay zekâ anahtarı kullanılır. Asistan makalenin tam metnini değil; başlık, özet ve notlarınızı görür.
           </p>
           {messages.map((m, i) => (
             <div key={i} className={m.role === "user" ? "rounded-lg bg-muted px-3 py-2" : "px-3"}>

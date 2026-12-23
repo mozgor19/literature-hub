@@ -12,9 +12,9 @@ interface Props {
   templates: PromptTemplate[]
   placeholder: string
   busy: boolean
-  /** Send to Claude. Resolves to false when the text should stay in the input. */
+  /** Send to the AI. Resolves to false when the text should stay in the input. */
   onAsk: (text: string) => Promise<boolean>
-  /** Post without asking Claude (project chat only). */
+  /** Post without asking the AI (project chat only). */
   onPost?: (text: string) => Promise<boolean>
 }
 
@@ -89,7 +89,7 @@ export function PromptInput({ templates, placeholder, busy, onAsk, onPost }: Pro
           onClick={() => submit(onAsk)} disabled={busy || !text.trim()}
         >
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-          Claude&apos;a sor
+          Yapay zekâya sor
         </Button>
         {onPost && (
           <Button type="button" size="sm" className="gap-1.5" onClick={() => submit(onPost)} disabled={busy || !text.trim()}>

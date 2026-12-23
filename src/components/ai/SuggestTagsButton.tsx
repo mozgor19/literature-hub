@@ -17,7 +17,7 @@ interface Props {
   onChange: (tags: Tag[]) => void
 }
 
-/** Adds the paper's known keywords, and Claude's suggestions with the user's own key, for review. */
+/** Adds the paper's known keywords, and AI suggestions with the user's own key, for review. */
 export function SuggestTagsButton({ title, abstract, sourceUrl, tags, onChange }: Props) {
   const [busy, setBusy] = useState(false)
 

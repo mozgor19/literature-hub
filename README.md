@@ -14,7 +14,7 @@ Araştırma grubunun ortak makale havuzu. PDF'leri Google Drive'da depolar, Supa
 | **Patentler** | Alan → Şirket → Alt alan → Patent ağacı, şirket yol haritası makalesi, PDF yükleme |
 | **Projeler** | Makale ve patent referansları, okuma listesi, ekip sohbeti; kopya oluşturulmaz |
 | **Notlar** | Kişisel Markdown + LaTeX notu, isteğe bağlı paylaşım, `.tex` / Overleaf aktarımı |
-| **Yapay zeka** | Kullanıcının kendi Claude API anahtarıyla makale ve proje sohbeti, istem iyileştirme |
+| **Yapay zeka** | Kullanıcının kendi anahtarıyla (Gemini, Claude, GPT, DeepSeek, OpenRouter) makale ve proje sohbeti, istem iyileştirme |
 | **Referanslar** | Makalenin kaynakçası (OpenAlex / Crossref), havuzdaki makalelere bağlantı |
 | **Etiket & Kuruluş** | Çok boyutlu sınıflandırma, filtreler |
 | **Atıf sayısı** | OpenAlex'teki tam kayıttan (DOI / arXiv); 30 günde bir kendiliğinden güncellenir |
@@ -146,7 +146,7 @@ ALLOWED_EMAILS=           # Giriş yapabilenler (e-posta veya @alanadi); boşsa 
 CROSSREF_CONTACT_EMAIL=   # Crossref "polite pool" için e-posta (önerilir)
 CRON_SECRET=              # İsteğe bağlı: /api/keep-alive adresini yalnızca Vercel çağırabilsin
 OPENALEX_API_KEY=         # Ücretsiz OpenAlex anahtarı: referans ve atıf sorguları için (önerilir)
-AI_KEY_ENCRYPTION_SECRET= # Kullanıcı Claude anahtarlarını şifreler; boşsa NEXTAUTH_SECRET'tan türetilir
+AI_KEY_ENCRYPTION_SECRET= # Kullanıcıların yapay zekâ anahtarlarını şifreler; boşsa NEXTAUTH_SECRET'tan türetilir
 ```
 
 ### `CENTRAL_DRIVE_REFRESH_TOKEN` nasıl alınır

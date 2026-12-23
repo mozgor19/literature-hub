@@ -1,58 +1,34 @@
 import Anthropic from "@anthropic-ai/sdk"
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto"
-import { supabase } from "@/lib/supabase"
-import { ApiError, must } from "@/lib/api"
+import { ApiError } from "@/lib/api"
+import { compatibleClient } from "@/lib/ai-compatible"
+import { loadKeys } from "@/lib/ai-keys"
+import { PROVIDERS, type ProviderId } from "@/lib/ai-providers"
 
-const MODEL = "claude-opus-5-6"
+export interface AiMessage { role: "user" | "assistant"; content: string }
 
-// ── Stored keys: AES-256-GCM, bound to the owner ─────────────────────────────
-
-function encryptionKey(): Buffer {
-  const secret = process.env.AI_KEY_ENCRYPTION_SECRET || process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET
-  if (!secret) throw new Error("AI_KEY_ENCRYPTION_SECRET or NEXTAUTH_SECRET is required")
-  return Buffer.from(hkdfSync("sha256", secret, "literature-hub", "user-ai-keys", 32))
+export interface AskOptions {
+  system: string
+  messages: AiMessage[]
+  effort?: "low" | "medium"
 }
 
-export function encryptKey(apiKey: string, userId: string): string {
-  const iv = randomBytes(12)
-  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv)
-  cipher.setAAD(Buffer.from(userId))
-  const data = Buffer.concat([cipher.update(apiKey, "utf8"), cipher.final()])
-  return Buffer.concat([iv, cipher.getAuthTag(), data]).toString("base64")
+/** A piece of the answer, or the reason it ended early. */
+type Chunk = { text: string; stop?: never } | { stop: "refused" | "length"; text?: never }
+
+/** One provider with one user's key. Failures are thrown as ApiError where possible. */
+export interface AiClient {
+  label: string
+  stream(options: AskOptions, signal: AbortSignal): AsyncGenerator<Chunk>
+  /** Names of the usable models. A free request, so it also checks the key. */
+  models(): Promise<string[]>
 }
 
-export function decryptKey(stored: string, userId: string): string {
-  const raw = Buffer.from(stored, "base64")
-  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), raw.subarray(0, 12))
-  decipher.setAAD(Buffer.from(userId))
-  decipher.setAuthTag(raw.subarray(12, 28))
-  return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8")
-}
+// ── Claude ───────────────────────────────────────────────────────────────────
 
-// ── Client ───────────────────────────────────────────────────────────────────
-
-export function aiClient(apiKey: string): Anthropic {
-  // With an explicit key the SDK never reads credentials from the server's environment.
-  return new Anthropic({ apiKey, maxRetries: 1, timeout: 55_000 })
-}
-
-export async function userAiClient(userId: string): Promise<Anthropic> {
-  const { data, error } = await supabase
-    .from("user_ai_keys").select("encrypted_key").eq("user_id", userId).maybeSingle()
-  if (error) must({ data: null, error })
-  if (!data) throw new ApiError(428, "Önce Profilim sayfasından Claude API anahtarınızı ekleyin")
-  let key: string
-  try {
-    key = decryptKey(data.encrypted_key, userId)
-  } catch {
-    throw new ApiError(428, "Kayıtlı API anahtarı okunamadı. Lütfen Profilim sayfasından yeniden ekleyin")
-  }
-  return aiClient(key)
-}
+const CLAUDE_MODELS = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]
 
 /** Translate SDK errors into messages the user can act on. */
-export function aiError(err: unknown): ApiError {
-  if (err instanceof ApiError) return err
+function claudeError(err: unknown): unknown {
   if (err instanceof Anthropic.AuthenticationError) return new ApiError(422, "Claude API anahtarı geçersiz")
   if (err instanceof Anthropic.PermissionDeniedError) return new ApiError(422, "API anahtarının bu işlem için yetkisi yok")
   if (err instanceof Anthropic.RateLimitError) return new ApiError(429, "Claude kullanım sınırına ulaşıldı, biraz sonra tekrar deneyin")
@@ -63,40 +39,89 @@ export function aiError(err: unknown): ApiError {
       ? `Claude isteği reddetti: ${err.message.slice(0, 300)}`
       : "Claude API şu anda yanıt veremiyor")
   }
+  return err
+}
+
+function claudeClient(apiKey: string, model: string): AiClient {
+  // With an explicit key the SDK never reads credentials from the server's environment.
+  const client = new Anthropic({ apiKey, maxRetries: 1, timeout: 55_000 })
+  return {
+    label: PROVIDERS.claude.label,
+
+    async *stream({ system, messages, effort = "medium" }, signal) {
+      try {
+        const stream = client.beta.messages.stream({
+          model,
+          max_tokens: 16_000,
+          output_config: { effort },
+          system,
+          messages,
+          // If the model's safety classifier declines, the API retries on another model (not offered for Haiku).
+          ...(!model.includes("haiku") && { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
+        }, { signal })
+        for await (const event of stream) {
+          if (event.type === "content_block_delta" && event.delta.type === "text_delta") yield { text: event.delta.text }
+          if (event.type === "message_delta" && event.delta.stop_reason === "refusal") yield { stop: "refused" }
+          if (event.type === "message_delta" && event.delta.stop_reason === "max_tokens") yield { stop: "length" }
+        }
+      } catch (err) {
+        throw claudeError(err)
+      }
+    },
+
+    async models() {
+      try {
+        await client.models.list({ limit: 1 })
+      } catch (err) {
+        throw claudeError(err)
+      }
+      return CLAUDE_MODELS
+    },
+  }
+}
+
+// ── For the routes ───────────────────────────────────────────────────────────
+
+export function aiClient(provider: ProviderId, apiKey: string, model = PROVIDERS[provider].defaultModel): AiClient {
+  return provider === "claude" ? claudeClient(apiKey, model) : compatibleClient(provider, apiKey, model)
+}
+
+/** The provider the user has chosen, with their own key. */
+export async function userAiClient(userId: string): Promise<AiClient> {
+  const stored = await loadKeys(userId)
+  if (stored === "unreadable") {
+    throw new ApiError(428, "Kayıtlı API anahtarı okunamadı. Lütfen Profilim sayfasından yeniden ekleyin")
+  }
+  const entry = stored?.keys[stored.active]
+  if (!stored || !entry) {
+    throw new ApiError(428, "Önce Profilim sayfasından bir yapay zekâ anahtarı ekleyin (Gemini ücretsiz denenebilir)")
+  }
+  return aiClient(stored.active, entry.key, entry.model)
+}
+
+const refused = (client: AiClient) => `${client.label} bu isteği yanıtlamayı reddetti.`
+
+function asApiError(err: unknown): ApiError {
+  if (err instanceof ApiError) return err
   console.error("AI request failed:", err)
-  return new ApiError(500, "Yapay zeka isteği başarısız oldu")
+  return err instanceof DOMException && err.name === "TimeoutError"
+    ? new ApiError(504, "Yanıt çok uzun sürdü. Tekrar deneyin veya Profilim sayfasından daha hızlı bir model seçin")
+    : new ApiError(500, "Yapay zekâ isteği başarısız oldu")
 }
-
-interface AskOptions {
-  system: string
-  messages: Anthropic.Beta.BetaMessageParam[]
-  effort?: "low" | "medium"
-}
-
-function openStream(client: Anthropic, { system, messages, effort = "medium" }: AskOptions) {
-  return client.beta.messages.stream({
-    model: MODEL,
-    max_tokens: 16_000,
-    output_config: { effort },
-    system,
-    messages,
-    // If the model's safety classifier declines, the API retries on another model.
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-  })
-}
-
-const REFUSED = "Claude bu isteği yanıtlamayı reddetti."
 
 /** Ask and wait for the whole answer. */
-export async function askText(client: Anthropic, options: AskOptions): Promise<string> {
+export async function askText(client: AiClient, options: AskOptions): Promise<string> {
+  let answer = ""
   try {
-    const message = await openStream(client, options).finalMessage()
-    if (message.stop_reason === "refusal") throw new ApiError(422, REFUSED)
-    return message.content.flatMap((b) => (b.type === "text" ? b.text : [])).join("").trim()
+    for await (const { text, stop } of client.stream(options, new AbortController().signal)) {
+      if (stop === "refused") throw new ApiError(422, refused(client))
+      answer += text ?? ""
+    }
   } catch (err) {
-    throw aiError(err)
+    throw asApiError(err)
   }
+  if (!answer.trim()) throw new ApiError(502, `${client.label} boş yanıt verdi, tekrar deneyin`)
+  return answer.trim()
 }
 
 /**
@@ -105,31 +130,27 @@ export async function askText(client: Anthropic, options: AskOptions): Promise<s
  * `onDone` receives the full text before the stream closes.
  */
 export async function streamText(
-  client: Anthropic,
+  client: AiClient,
   options: AskOptions,
   onDone?: (text: string) => Promise<void>
 ): Promise<Response> {
-  const stream = openStream(client, options)
-  const events = stream[Symbol.asyncIterator]()
+  const abort = new AbortController()
+  const chunks = client.stream(options, abort.signal)
   let full = ""
 
   const nextText = async (): Promise<string | null> => {
-    for (;;) {
-      const { value: event, done } = await events.next()
-      if (done) return null
-      if (event.type === "content_block_delta" && event.delta.type === "text_delta") return event.delta.text
-      if (event.type === "message_delta") {
-        if (event.delta.stop_reason === "refusal") return `${full ? "\n\n" : ""}${REFUSED}`
-        if (event.delta.stop_reason === "max_tokens") return "\n\n*(Yanıt uzunluk sınırında kesildi.)*"
-      }
-    }
+    const { value, done } = await chunks.next()
+    if (done) return null
+    if (value.stop === "refused") return `${full ? "\n\n" : ""}${refused(client)}`
+    if (value.stop === "length") return "\n\n*(Yanıt uzunluk sınırında kesildi.)*"
+    return value.text ?? ""
   }
 
   let first: string | null
   try {
     first = await nextText()
   } catch (err) {
-    throw aiError(err)
+    throw asApiError(err)
   }
 
   const encoder = new TextEncoder()
@@ -143,12 +164,13 @@ export async function streamText(
         if (full) await onDone?.(full)
         controller.close()
       } catch (err) {
+        if (abort.signal.aborted) return // the reader has left
         console.error("AI stream interrupted:", err)
         controller.error(err)
       }
     },
     cancel() {
-      stream.abort()
+      abort.abort()
     },
   })
   return new Response(body, {

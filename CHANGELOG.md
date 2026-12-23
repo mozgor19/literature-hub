@@ -23,6 +23,7 @@ ve [Semantic Versioning](https://semver.org/spec/v2.0.0.html) şemasını kullan
 - **Aranabilir etiket filtresi**: kullanım sayılarıyla; tablodaki ve makale sayfasındaki etiketler tıklanabilir.
 - Etkin filtreler listenin üstünde tek tek kaldırılabiliyor; makaleden dönünce filtreler korunuyor.
 - Alanlar sayfasında makale sayıları; alan işlemleri tek menüde.
+- **Yapay zekâ seçimi**: Gemini, Claude, GPT, DeepSeek ve OpenRouter; model seçimi ve anahtar alma rehberi.
 - Patent alanını düzenleme ve silme, şirketi alandan kaldırma.
 - Yol haritası için patentlerden Claude taslağı (kaydetmeden önce düzenlenir).
 - Makale sayfasındaki alan yolu tıklanabilir; yanında Drive klasörü bağlantısı.

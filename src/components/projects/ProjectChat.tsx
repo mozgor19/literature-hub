@@ -15,11 +15,11 @@ interface ChatMessage { id: string; is_ai: boolean; body: string; created_at: st
 
 const time = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
 
-/** Team chat of a project; Claude can be asked with the user's own API key. */
+/** Team chat of a project; an AI can be asked with the user's own API key. */
 export function ProjectChat({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient()
   const listRef = useRef<HTMLDivElement>(null)
-  const [answer, setAnswer] = useState<string | null>(null) // while Claude is writing
+  const [answer, setAnswer] = useState<string | null>(null) // while the AI is writing
 
   const { data: messages = [], error, isLoading } = useQuery<ChatMessage[], Error>({
     queryKey: ["project-messages", projectId],
@@ -69,14 +69,14 @@ export function ProjectChat({ projectId }: { projectId: string }) {
           <div ref={listRef} className="max-h-[28rem] overflow-y-auto rounded-lg border p-3 space-y-4" aria-live="polite">
             {messages.length === 0 && answer === null && (
               <p className="py-6 text-center text-sm text-muted-foreground">
-                {isLoading ? "Yükleniyor…" : "Henüz mesaj yok. Ekibe yazın veya Claude'a sorun."}
+                {isLoading ? "Yükleniyor…" : "Henüz mesaj yok. Ekibe yazın veya yapay zekâya sorun."}
               </p>
             )}
             {messages.map((m) => (
               <div key={m.id} className={cn("space-y-1", m.is_ai && "rounded-lg bg-muted/50 p-3")}>
                 <p className="flex items-center gap-1 text-xs text-muted-foreground">
                   {m.is_ai && <Sparkles className="h-3 w-3" />}
-                  <span className="font-medium text-foreground">{m.is_ai ? "Claude" : m.author}</span>
+                  <span className="font-medium text-foreground">{m.is_ai ? "Yapay zekâ" : m.author}</span>
                   {m.is_ai && <span>({m.author} sordu)</span>}
                   · {time.format(new Date(m.created_at))}
                 </p>
@@ -88,7 +88,7 @@ export function ProjectChat({ projectId }: { projectId: string }) {
                 {answer ? <RichText text={answer} images={false} /> : (
                   <p className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Claude düşünüyor…
+                    Düşünüyor…
                   </p>
                 )}
               </div>

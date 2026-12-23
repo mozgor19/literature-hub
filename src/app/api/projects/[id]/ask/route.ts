@@ -4,7 +4,7 @@ import { streamText, userAiClient } from "@/lib/ai"
 
 export const maxDuration = 60
 
-// POST { body } — posts the question to the project chat, streams Claude's
+// POST { body } — posts the question to the project chat, streams the AI's
 // answer and stores it there too. Uses the asker's own API key.
 export const POST = route<{ id: string }>(async ({ request, params: { id }, userId, session }) => {
   const question = text((await jsonBody(request)).body, 8000)

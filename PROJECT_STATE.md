@@ -47,7 +47,7 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 | `project_patents` | Proje↔patent ref | composite PK |
 | `article_notes` | Kişisel not | `is_public`, PK (user, article) |
 | `subscriptions` | Bildirim aboneliği | `field_id` / `tag_id` / `author_id` (tam biri) |
-| `user_ai_keys` | Şifreli Claude anahtarı | `encrypted_key` (AES-256-GCM) |
+| `user_ai_keys` | Şifreli yapay zekâ anahtarları | `encrypted_key` (AES-256-GCM): `{active, keys}` JSON'u; eski kayıtlar düz Claude anahtarı |
 | `project_messages`, `project_reading_items` | Proje sohbeti, okuma listesi | `is_ai`, `is_done` |
 
 ### Migration Listesi
@@ -146,7 +146,7 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 | `SUPABASE_JWT_SECRET` | ✓ | RLS second-line defense |
 | `ADMIN_EMAILS` | ✓ | Virgülle ayrılmış adminler |
 | `ALLOWED_EMAILS` | önerilir | Giriş izni listesi; boşsa herkes girebilir |
-| `AI_KEY_ENCRYPTION_SECRET` | önerilir | Kullanıcı Claude anahtarlarını şifreler |
+| `AI_KEY_ENCRYPTION_SECRET` | önerilir | Kullanıcıların yapay zekâ anahtarlarını şifreler |
 | `CROSSREF_CONTACT_EMAIL` | önerilir | Polite pool UA header |
 | `OPENALEX_API_KEY` | önerilir | Ücretsiz; yoksa liste sorguları IP başına ortak günlük kotayı kullanır, kod tekil kayıtlara düşer |
 | `CRON_SECRET` | opsiyonel | `/api/keep-alive` adresini yalnızca Vercel çağırabilir |

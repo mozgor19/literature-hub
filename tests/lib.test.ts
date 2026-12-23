@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { decryptKey, encryptKey } from "@/lib/ai"
+import { providerError, sseData } from "@/lib/ai-compatible"
+import { decryptKey, encryptKey, keyStatus, parseKeys } from "@/lib/ai-keys"
 import { fieldAncestry, fieldAncestryFlat, flattenFields } from "@/lib/fields"
 import { keywordTags } from "@/lib/openalex"
 import { extractKeywords } from "@/lib/pdf-metadata"
@@ -90,5 +91,30 @@ describe("field path", () => {
     expect(fieldAncestryFlat("b", flat).map((f) => f.name)).toEqual(["A", "B"])
     const cycle = [{ id: "a", name: "A", parent_id: "b" }, { id: "b", name: "B", parent_id: "a" }]
     expect(fieldAncestryFlat("b", cycle)).toHaveLength(2)
+  })
+})
+
+describe("AI providers", () => {
+  it("still reads a Claude key stored before other providers existed", () => {
+    expect(parseKeys("sk-ant-old")).toEqual({ active: "claude", keys: { claude: { key: "sk-ant-old" } } })
+    const keys = { active: "gemini" as const, keys: { gemini: { key: "AQ.secret-WXYZ" } } }
+    expect(parseKeys(JSON.stringify(keys))).toEqual(keys)
+    expect(keyStatus(keys)).toEqual({ active: "gemini", keys: { gemini: { hint: "…WXYZ", model: "gemini-helium" } } })
+  })
+  it("explains errors without repeating the key", () => {
+    const gemini = providerError("gemini", 400, '[{"error":{"code":400,"message":"Please pass a valid API key"}}]')
+    expect([gemini.status, gemini.message]).toEqual([422, expect.stringContaining("geçersiz")])
+    expect(providerError("openai", 401, '{"error":{"message":"Incorrect API key provided: sk-bad"}}').message).not.toContain("sk-bad")
+    expect(providerError("openai", 429, '{"error":{"code":"insufficient_quota"}}').message).toContain("bakiye")
+    expect(providerError("openrouter", 429, "not json").status).toBe(429)
+  })
+  it("reads events that are split anywhere", async () => {
+    const bytes = new TextEncoder().encode(': ping\n\ndata: {"a":"ğ"}\r\n\ndata: [DONE]')
+    const body = new ReadableStream<Uint8Array>({
+      start(c) { for (const b of bytes) c.enqueue(new Uint8Array([b])); c.close() },
+    })
+    const events: string[] = []
+    for await (const data of sseData(body)) events.push(data)
+    expect(events).toEqual(['{"a":"ğ"}', "[DONE]"])
   })
 })

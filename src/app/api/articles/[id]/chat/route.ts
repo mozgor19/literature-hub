@@ -1,14 +1,13 @@
-import type Anthropic from "@anthropic-ai/sdk"
 import { supabase } from "@/lib/supabase"
 import { ApiError, jsonBody, must, route } from "@/lib/api"
-import { streamText, userAiClient } from "@/lib/ai"
+import { streamText, userAiClient, type AiMessage } from "@/lib/ai"
 
 export const maxDuration = 60
 
 const MAX_MESSAGES = 40
 const MAX_LENGTH = 80_000 // a full-length answer (16k tokens) must fit when it is sent back
 
-function parseMessages(value: unknown): Anthropic.Beta.BetaMessageParam[] {
+function parseMessages(value: unknown): AiMessage[] {
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_MESSAGES) {
     throw new ApiError(400, "Sohbet çok uzun veya boş. Yeni bir sohbet başlatın")
   }

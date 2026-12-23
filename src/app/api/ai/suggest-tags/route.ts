@@ -36,7 +36,7 @@ async function askForTags(
 export const maxDuration = 60
 
 // POST { title, abstract, source_url } — tags from the paper's indexed keywords, plus
-// Claude's suggestions when the user has a key; `id` is null for a tag that does not exist yet.
+// AI suggestions when the user has a key; `id` is null for a tag that does not exist yet.
 export const POST = route(async ({ request, userId }) => {
   const body = await jsonBody(request)
   const [title, abstract] = [text(body.title, 500), text(body.abstract, 10_000)]

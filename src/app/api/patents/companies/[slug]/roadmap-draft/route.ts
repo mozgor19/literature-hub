@@ -8,7 +8,7 @@ export const maxDuration = 60
 const MAX_PATENTS = 60
 const MAX_ABSTRACT = 800
 
-// POST — a roadmap draft written by Claude from the company's patents. Nothing is saved.
+// POST — a roadmap draft written by the user's AI provider from the company's patents. Nothing is saved.
 export const POST = route<{ slug: string }>(async ({ params: { slug }, userId }) => {
   const company = must(await supabase
     .from("patent_companies").select("id, name, summary").eq("slug", slug).single())
