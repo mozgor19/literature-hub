@@ -144,6 +144,7 @@ ALLOWED_EMAILS=           # Giriş yapabilenler (e-posta veya @alanadi); boşsa 
 
 # Opsiyonel
 CROSSREF_CONTACT_EMAIL=   # Crossref "polite pool" için e-posta (önerilir)
+CRON_SECRET=              # İsteğe bağlı: /api/keep-alive adresini yalnızca Vercel çağırabilsin
 OPENALEX_API_KEY=         # Ücretsiz OpenAlex anahtarı: referans ve atıf sorguları için (önerilir)
 AI_KEY_ENCRYPTION_SECRET= # Kullanıcı Claude anahtarlarını şifreler; boşsa NEXTAUTH_SECRET'tan türetilir
 ```
@@ -213,6 +214,8 @@ Body: { "dry_run": false }
   sayfasından alan, etiket veya yazara abone olanlar yalnızca eşleşenleri alır.
 - **Patent dosyaları**: Drive'da `Patentler / <Alan> / <Şirket>` altına yüklenir.
   Mevcut makale klasörleri taşınmaz.
+- **Veritabanı uyanık kalır**: `vercel.json` içindeki zamanlanmış görev günde iki kez
+  `/api/keep-alive` adresini çağırır; Supabase'in ücretsiz projeyi durdurmasını önler.
 - **QA**: PR açıldığında `ready-for-qa` etiketi eklenir; `QA_ASSIGNEE` repo değişkeni
   tanımlıysa o kişi etiketlenir. QA kutusu boş kapatılan issue yeniden açılır.
   Alan işlemi onayı veya reddi ilgili kullanıcılara iletilir.

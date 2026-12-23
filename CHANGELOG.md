@@ -28,7 +28,10 @@ ve [Semantic Versioning](https://semver.org/spec/v2.0.0.html) şemasını kullan
 - Makale sayfasındaki alan yolu tıklanabilir; yanında Drive klasörü bağlantısı.
 - Etiket önerisi makalenin OpenAlex anahtar kelimelerini de kullanıyor; Claude anahtarı olmadan da çalışır.
 
+- Supabase'in ücretsiz projeyi durdurmaması için günde iki kez çalışan görev (`/api/keep-alive`).
+
 ### Fixed
+- İpucu kutuları kart, tablo veya ekran kenarında kesilmiyor.
 - **Referans listesi** OpenAlex'in ortak kotası dolduğunda da geliyor (kayıtlar tek tek, ücretsiz sorgulanıyor).
 - PDF'teki anahtar kelimeler satır sonunda kesilmiyor ("neural net-").
 - Atıf kaynağı yanıt vermediğinde hata yerine kayıtlı sayı gösteriliyor.

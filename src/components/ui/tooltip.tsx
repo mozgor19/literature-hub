@@ -1,59 +1,86 @@
 "use client"
 
-import { useState, cloneElement } from "react"
-import { cn } from "@/lib/utils"
+import { cloneElement, useCallback, useEffect, useState } from "react"
+import { createPortal } from "react-dom"
 
 interface TooltipProps {
   content: string
   children: React.ReactElement<React.HTMLAttributes<HTMLElement>>
   side?: "top" | "bottom"
-  className?: string
 }
 
+const GAP = 6
+/** Smallest distance to the window's edge. */
+const EDGE = 8
+
 /**
- * Lightweight tooltip that works on hover AND keyboard focus (accessibility).
- * Does not use Radix — no extra dependency needed.
- * Touch devices: tap triggers focus which shows the tooltip briefly; this is
- * acceptable and doesn't break interaction.
+ * Lightweight tooltip for hover and keyboard focus.
+ *
+ * It is drawn at the end of <body>, so no card or table can cut it off, and is
+ * kept inside the window: shifted sideways, or flipped to the other side.
  */
-export function Tooltip({ content, children, side = "top", className }: TooltipProps) {
-  const [visible, setVisible] = useState(false)
+export function Tooltip({ content, children, side = "top" }: TooltipProps) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
+  const hide = () => setAnchor(null)
+
+  // Runs before paint, so the tooltip is never seen in the wrong place.
+  const place = useCallback((tip: HTMLElement | null) => {
+    if (!tip || !anchor) return
+    const target = anchor.getBoundingClientRect()
+    const { width, height } = tip.getBoundingClientRect()
+    const above = target.top - GAP - height
+    const below = target.bottom + GAP
+    const onTop = side === "top" ? above >= EDGE : below + height > window.innerHeight - EDGE
+    const maxLeft = document.documentElement.clientWidth - EDGE - width
+    const left = target.left + target.width / 2 - width / 2
+    tip.style.left = `${Math.max(EDGE, Math.min(left, maxLeft))}px`
+    tip.style.top = `${onTop ? above : below}px`
+  }, [anchor, side])
+
+  // The tooltip doesn't follow its anchor, so close it when the page moves.
+  useEffect(() => {
+    if (!anchor) return
+    window.addEventListener("scroll", hide, true)
+    window.addEventListener("resize", hide)
+    return () => {
+      window.removeEventListener("scroll", hide, true)
+      window.removeEventListener("resize", hide)
+    }
+  }, [anchor])
 
   const wrapped = cloneElement(children, {
     onMouseEnter: (e: React.MouseEvent<HTMLElement>) => {
-      setVisible(true)
+      setAnchor(e.currentTarget)
       children.props.onMouseEnter?.(e)
     },
     onMouseLeave: (e: React.MouseEvent<HTMLElement>) => {
-      setVisible(false)
+      hide()
       children.props.onMouseLeave?.(e)
     },
     onFocus: (e: React.FocusEvent<HTMLElement>) => {
-      setVisible(true)
+      setAnchor(e.currentTarget)
       children.props.onFocus?.(e)
     },
     onBlur: (e: React.FocusEvent<HTMLElement>) => {
-      setVisible(false)
+      hide()
       children.props.onBlur?.(e)
     },
   })
 
   return (
-    <span className="relative inline-flex">
+    <span className="inline-flex">
       {wrapped}
-      {visible && content && (
+      {anchor && content && createPortal(
         <span
+          // A new text has another width: mount again to measure again.
+          key={content}
+          ref={place}
           role="tooltip"
-          className={cn(
-            "pointer-events-none absolute z-50 whitespace-nowrap rounded-md",
-            "bg-foreground text-background px-2 py-1 text-xs shadow-sm",
-            "left-1/2 -translate-x-1/2",
-            side === "top" ? "bottom-full mb-1.5" : "top-full mt-1.5",
-            className
-          )}
+          className="pointer-events-none fixed left-0 top-0 z-[60] w-max max-w-[min(20rem,calc(100vw-1rem))] rounded-md bg-foreground px-2 py-1 text-xs text-background shadow-sm"
         >
           {content}
-        </span>
+        </span>,
+        document.body
       )}
     </span>
   )

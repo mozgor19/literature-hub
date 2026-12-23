@@ -149,6 +149,7 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 | `AI_KEY_ENCRYPTION_SECRET` | önerilir | Kullanıcı Claude anahtarlarını şifreler |
 | `CROSSREF_CONTACT_EMAIL` | önerilir | Polite pool UA header |
 | `OPENALEX_API_KEY` | önerilir | Ücretsiz; yoksa liste sorguları IP başına ortak günlük kotayı kullanır, kod tekil kayıtlara düşer |
+| `CRON_SECRET` | opsiyonel | `/api/keep-alive` adresini yalnızca Vercel çağırabilir |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | opsiyonel | Service account (öncelikli Drive) |
 
 ---
