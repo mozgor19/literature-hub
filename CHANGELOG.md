@@ -40,6 +40,7 @@ ve [Semantic Versioning](https://semver.org/spec/v2.0.0.html) şemasını kullan
 - **Referans listesi** OpenAlex'in ortak kotası dolduğunda da geliyor (kayıtlar tek tek, ücretsiz sorgulanıyor).
 - PDF'teki anahtar kelimeler satır sonunda kesilmiyor ("neural net-").
 - Sağlam bir PDF'in ara sıra "okunamadı" sayılması (makale yüklerken bilgiler boş kalıyordu).
+- Uygulama simgelerinin adresi yanlıştı; tarayıcılar yüklemeyi önermiyordu.
 - Atıf kaynağı yanıt vermediğinde hata yerine kayıtlı sayı gösteriliyor.
 - **Atıf sayısı** tam kayıttan (DOI / arXiv → OpenAlex) alınıyor ve o kayda sabitleniyor;
   30 gün boyunca değişmiyor, sonra yalnızca artabiliyor. Eski değerler kendiliğinden düzeltiliyor.
