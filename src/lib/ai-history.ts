@@ -43,10 +43,10 @@ export async function openRecord(query: AiQuery) {
   const id = await insert(query, "", "answering")
   return {
     saved: id !== null,
-    async finish(answer: string, complete: boolean): Promise<void> {
+    async finish(answer: string, complete: boolean, provider = query.provider): Promise<void> {
       if (!id) return
       const { error } = await supabase.from("ai_queries")
-        .update({ answer, status: complete ? "done" : "interrupted" }).eq("id", id)
+        .update({ answer, provider, status: complete ? "done" : "interrupted" }).eq("id", id)
       if (error) console.error("Saving an AI answer failed:", error.message)
     },
     /** The provider refused before answering: nothing to keep. */

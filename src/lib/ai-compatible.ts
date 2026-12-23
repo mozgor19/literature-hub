@@ -17,6 +17,9 @@ const TIMEOUT = 55_000
 /** Listed by the providers, but not made for a text conversation. */
 const NOT_CHAT = /embed|tts|audio|speech|transcri|whisper|image|dall-e|sora|veo|imagen|lyria|banana|omni|live|realtime|moderation|robotics|computer-use|search|codex|instruct|babbage|davinci|aqa|genie|decision|translate|cyber/i
 
+/** The provider is overloaded or failing on its side; the same request may work a moment later. */
+class BusyError extends ApiError {}
+
 interface ErrorBody { error?: { message?: string; code?: string | number; status?: string } }
 
 /** Turn an error response into a message the user can act on. The provider's text may quote the key: don't repeat it for key errors. */
@@ -39,9 +42,12 @@ export function providerError(id: CompatibleId, status: number, raw: string): Ap
     return new ApiError(429, `${label} kullanım sınırına ulaşıldı. Biraz sonra tekrar deneyin veya Profilim sayfasından başka bir model seçin`)
   }
   console.error(`${label} API error:`, status, message.slice(0, 500))
+  if (status === 408 || status >= 500) {
+    return new BusyError(502, `${label} şu anda çok yoğun (hata ${status}). Birkaç dakika sonra tekrar deneyin veya başka bir yapay zekâ seçin`)
+  }
   return new ApiError(502, status === 400
     ? `${label} isteği reddetti: ${message.slice(0, 300)}`
-    : `${label} şu anda yanıt veremiyor`)
+    : `${label} isteği yanıtlayamadı (hata ${status})`)
 }
 
 async function request(id: CompatibleId, key: string, path: string, init: RequestInit = {}): Promise<Response> {
@@ -60,7 +66,7 @@ async function send(id: CompatibleId, url: string, auth: Record<string, string>,
   } catch (err) {
     if (init.signal?.aborted) throw err // too slow, or the reader has left
     console.error(`${PROVIDERS[id].label} request failed:`, err instanceof Error ? err.message : err)
-    throw new ApiError(502, `${PROVIDERS[id].label} servisine ulaşılamadı`)
+    throw new BusyError(502, `${PROVIDERS[id].label} servisine ulaşılamadı`)
   }
   if (!res.ok) throw providerError(id, res.status, await res.text().catch(() => ""))
   return res
@@ -132,43 +138,47 @@ interface StreamChunk extends ErrorBody {
   choices?: Array<{ delta?: { content?: string | null }; finish_reason?: string | null }>
 }
 
-export function compatibleClient(id: CompatibleId, key: string, model: string): AiClient {
+/** Waits before the second and third attempt; as the providers advise, longer each time. */
+const RETRY_AFTER = [1000, 3000]
+/** Has its own capacity, so it often still answers when the newest model is overloaded. */
+const FALLBACK_MODEL: Partial<Record<CompatibleId, string>> = { gemini: "gemini-3.8-flash" }
+
+export function compatibleClient(id: CompatibleId, key: string, chosenModel: string): AiClient {
+  const fallback = FALLBACK_MODEL[id]
+  const attempts = [
+    { model: chosenModel, plain: false, wait: 0 },
+    { model: chosenModel, plain: false, wait: RETRY_AFTER[0] },
+    // Without optional settings, in case one of them is what fails.
+    { model: chosenModel, plain: true, wait: RETRY_AFTER[1] },
+    ...(fallback && fallback !== chosenModel ? [{ model: fallback, plain: true, wait: 0 }] : []),
+  ]
   return {
     label: PROVIDERS[id].label,
     readsPdf: id === "gemini" || id === "openai",
 
     async *stream(options, readerSignal) {
-      const { system, messages, effort = "medium", pdf, timeoutMs = TIMEOUT } = options
-      const signal = AbortSignal.any([readerSignal, AbortSignal.timeout(timeoutMs)])
-      if (pdf && id === "gemini") {
-        yield* geminiWithPdf(key, model, options, signal)
-        return
+      const signal = AbortSignal.any([readerSignal, AbortSignal.timeout(options.timeoutMs ?? TIMEOUT)])
+      let busy: unknown
+      for (const { model, plain, wait } of attempts) {
+        if (wait) await new Promise((resolve) => setTimeout(resolve, wait + Math.random() * 500))
+        let started = false
+        try {
+          for await (const chunk of ask(model, plain, options, signal)) {
+            // Say so when another model than the chosen one answers.
+            if (!started && model !== chosenModel) this.label = `${PROVIDERS[id].label} (${model})`
+            started = true
+            yield chunk
+          }
+          return
+        } catch (err) {
+          // Text that was already shown can't be taken back; other errors would only repeat.
+          if (started) throw err
+          if (busy && !(err instanceof BusyError)) throw signal.aborted ? err : busy
+          if (!(err instanceof BusyError)) throw err
+          busy = err
+        }
       }
-      const chat = messages.map((message, i) => i > 0 || !pdf ? message : {
-        role: message.role,
-        content: [
-          { type: "file", file: { filename: "makale.pdf", file_data: `data:application/pdf;base64,${pdf.toString("base64")}` } },
-          { type: "text", text: message.content },
-        ],
-      })
-      const res = await request(id, key, "/chat/completions", {
-        method: "POST",
-        signal,
-        body: JSON.stringify({
-          model, stream: true, messages: [{ role: "system", content: system }, ...chat],
-          ...effortSettings(id, model, effort),
-        }),
-      })
-      if (!res.body) throw new ApiError(502, `${PROVIDERS[id].label} boş yanıt verdi`)
-      for await (const data of sseData(res.body)) {
-        if (data === "[DONE]") return
-        const chunk = JSON.parse(data) as StreamChunk
-        if (chunk.error) throw providerError(id, Number(chunk.error.code) || 502, data)
-        const choice = chunk.choices?.[0]
-        if (choice?.delta?.content) yield { text: choice.delta.content }
-        if (choice?.finish_reason === "length") yield { stop: "length" }
-        if (choice?.finish_reason === "content_filter") yield { stop: "refused" }
-      }
+      throw busy
     },
 
     async models() {
@@ -178,5 +188,39 @@ export function compatibleClient(id: CompatibleId, key: string, model: string): 
       const { data } = await (await request(id, key, "/models", { signal })).json() as { data?: Array<{ id: string }> }
       return (data ?? []).map((m) => m.id.replace(/^models\//, "")).filter((name) => !NOT_CHAT.test(name)).sort()
     },
+  }
+
+  /** One attempt. */
+  async function* ask(model: string, plain: boolean, options: AskOptions, signal: AbortSignal): ReturnType<AiClient["stream"]> {
+    const { system, messages, effort = "medium", pdf } = options
+    if (pdf && id === "gemini") {
+      yield* geminiWithPdf(key, model, options, signal)
+      return
+    }
+    const chat = messages.map((message, i) => i > 0 || !pdf ? message : {
+      role: message.role,
+      content: [
+        { type: "file", file: { filename: "makale.pdf", file_data: `data:application/pdf;base64,${pdf.toString("base64")}` } },
+        { type: "text", text: message.content },
+      ],
+    })
+    const res = await request(id, key, "/chat/completions", {
+      method: "POST",
+      signal,
+      body: JSON.stringify({
+        model, stream: true, messages: [{ role: "system", content: system }, ...chat],
+        ...(!plain && effortSettings(id, model, effort)),
+      }),
+    })
+    if (!res.body) throw new ApiError(502, `${PROVIDERS[id].label} boş yanıt verdi`)
+    for await (const data of sseData(res.body)) {
+      if (data === "[DONE]") return
+      const chunk = JSON.parse(data) as StreamChunk
+      if (chunk.error) throw providerError(id, Number(chunk.error.code) || 502, data)
+      const choice = chunk.choices?.[0]
+      if (choice?.delta?.content) yield { text: choice.delta.content }
+      if (choice?.finish_reason === "length") yield { stop: "length" }
+      if (choice?.finish_reason === "content_filter") yield { stop: "refused" }
+    }
   }
 }

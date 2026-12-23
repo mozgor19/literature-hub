@@ -48,6 +48,7 @@ ve [Semantic Versioning](https://semver.org/spec/v2.0.0.html) şemasını kullan
 - Sağlam bir PDF'in ara sıra "okunamadı" sayılması (makale yüklerken bilgiler boş kalıyordu).
 - **Atıf sayısı** makalenin konferans ve dergi sürümlerini birlikte sayıyor; aynı atıf iki kez sayılmıyor.
 - Tam metinde tablo hücreleri birbirine yapışmıyor, üsler doğru yazılıyor ("39.2 1.0 · 10^20").
+- Yapay zekâ servisi yoğunken istek hemen başarısız olmuyor: yeniden denenir, Gemini'de gerekirse yedek modele geçilir.
 - Uygulama simgelerinin adresi yanlıştı; tarayıcılar yüklemeyi önermiyordu.
 - Atıf kaynağı yanıt vermediğinde hata yerine kayıtlı sayı gösteriliyor.
 - **Atıf sayısı** tam kayıttan (DOI / arXiv → OpenAlex) alınıyor ve o kayda sabitleniyor;

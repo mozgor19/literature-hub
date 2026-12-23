@@ -23,6 +23,7 @@ type Chunk = { text: string; stop?: never } | { stop: "refused" | "length"; text
 
 /** One provider with one user's key. Failures are thrown as ApiError where possible. */
 export interface AiClient {
+  /** Who answers; changes when a substitute model had to step in. */
   label: string
   readsPdf: boolean
   stream(options: AskOptions, signal: AbortSignal): AsyncGenerator<Chunk>

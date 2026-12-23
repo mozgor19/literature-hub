@@ -4,7 +4,7 @@ import { ApiError, must, route } from "@/lib/api"
 import { askText, userAiClient } from "@/lib/ai"
 import { saveAnswer } from "@/lib/ai-history"
 
-export const maxDuration = 60
+export const maxDuration = 120
 
 const MAX_PATENTS = 60
 const MAX_ABSTRACT = 800
@@ -29,6 +29,7 @@ export const POST = route<{ slug: string }>(async ({ params: { slug }, userId })
 
   const draft = await askText(client, {
     effort: "low",
+    timeoutMs: 110_000,
     system:
       "Bir araştırma grubunun patent arşivi için, verilen şirketin teknoloji yol haritasını anlatan Türkçe bir taslak " +
       "yazıyorsun. Markdown kullan; şu başlıkları izle: Odak alanları, Teknik gelişim, Olası yön. En fazla 500 kelime. " +
