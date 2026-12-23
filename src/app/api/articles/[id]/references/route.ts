@@ -20,7 +20,7 @@ export const GET = route<{ id: string }>(async ({ params: { id } }) => {
     )
   }
 
-  const [references, library] = await Promise.all([
+  const [{ references, complete }, library] = await Promise.all([
     fetchReferences({ doi, workId }),
     supabase.from("articles").select("id, title, source_url").neq("id", id),
   ])
@@ -31,8 +31,11 @@ export const GET = route<{ id: string }>(async ({ params: { id } }) => {
     if (itemDoi) byDoi.set(itemDoi, item.id)
     byTitle.set(normalizeTitle(item.title), item.id)
   }
-  return NextResponse.json(references.map((ref) => ({
-    ...ref,
-    article_id: (ref.doi && byDoi.get(ref.doi)) || byTitle.get(normalizeTitle(ref.title)) || null,
-  })))
+  return NextResponse.json({
+    complete,
+    references: references.map((ref) => ({
+      ...ref,
+      article_id: (ref.doi && byDoi.get(ref.doi)) || byTitle.get(normalizeTitle(ref.title)) || null,
+    })),
+  })
 })

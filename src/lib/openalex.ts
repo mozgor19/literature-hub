@@ -11,22 +11,26 @@ const MAX_WAIT = 2000
 export async function openAlex<T>(
   path: string,
   params: Record<string, string>,
-  { revalidate, retry = true }: { revalidate?: number; retry?: boolean } = {}
+  { revalidate, retry = true, useKey = true }: { revalidate?: number; retry?: boolean; useKey?: boolean } = {}
 ): Promise<T | null> {
   const query = new URLSearchParams(params)
   if (process.env.CROSSREF_CONTACT_EMAIL) query.set("mailto", process.env.CROSSREF_CONTACT_EMAIL)
-  const key = process.env.OPENALEX_API_KEY
+  const key = useKey && process.env.OPENALEX_API_KEY?.trim()
   const res = await fetch(`https://api.openalex.org/works${path}?${query}`, {
     headers: { Accept: "application/json", ...(key && { Authorization: `Bearer ${key}` }) },
     signal: AbortSignal.timeout(8000),
     ...(revalidate && { next: { revalidate } }),
   })
   if (res.status === 404) return null
+  if (res.status === 401 && key) {
+    console.error("OpenAlex rejected OPENALEX_API_KEY; continuing without it")
+    return openAlex(path, params, { revalidate, retry, useKey: false })
+  }
   if (res.status === 429 && retry) {
     const wait = Number(res.headers.get("retry-after") ?? 1) * 1000
     if (wait <= MAX_WAIT) {
       await new Promise((resolve) => setTimeout(resolve, wait))
-      return openAlex(path, params, { revalidate, retry: false })
+      return openAlex(path, params, { revalidate, retry: false, useKey })
     }
   }
   if (!res.ok) throw new Error(`OpenAlex answered ${res.status}`)

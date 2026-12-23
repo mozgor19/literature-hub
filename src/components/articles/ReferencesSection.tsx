@@ -16,13 +16,14 @@ const LINK = "hover:underline hover:text-primary transition-colors"
 /** The article's reference list, fetched on demand; each entry links to its source. */
 export function ReferencesSection({ articleId }: { articleId: string }) {
   const [open, setOpen] = useState(false)
-  const { data: references = [], isFetching, error, refetch } = useQuery<LibraryReference[], Error>({
+  const { data, isFetching, error, refetch } = useQuery<{ references: LibraryReference[]; complete: boolean }, Error>({
     queryKey: ["references", articleId],
     queryFn: () => fetchJson(`/api/articles/${articleId}/references`),
     enabled: open,
     staleTime: Infinity,
     retry: false,
   })
+  const references = data?.references ?? []
 
   return (
     <section className="space-y-3">
@@ -44,15 +45,25 @@ export function ReferencesSection({ articleId }: { articleId: string }) {
       {open && !isFetching && !error && references.length === 0 && (
         <p className="text-sm text-muted-foreground">Bu makale için yayımlanmış bir referans listesi bulunamadı.</p>
       )}
+      {open && references.length > 0 && !data?.complete && (
+        <p className="text-xs text-muted-foreground">
+          Yayıncının kendi listesi bulunamadı; bu liste akademik dizinlerden derlendi, bazı kaynaklar eksik olabilir.
+        </p>
+      )}
       {open && references.length > 0 && (
         <ol className="list-decimal space-y-2 pl-6 text-sm marker:text-muted-foreground">
           {references.map((ref, i) => (
             <li key={i}>
               {ref.article_id ? (
                 <Link href={`/articles/${ref.article_id}`} className={LINK}>{ref.title}</Link>
-              ) : ref.url ? (
-                <a href={ref.url} target="_blank" rel="noopener noreferrer" className={LINK}>{ref.title}</a>
-              ) : ref.title}
+              ) : (
+                <a
+                  href={ref.url ?? `https://scholar.google.com/scholar?q=${encodeURIComponent(ref.title)}`}
+                  target="_blank" rel="noopener noreferrer" className={LINK}
+                >
+                  {ref.title}
+                </a>
+              )}
               {ref.article_id && (
                 <Badge variant="secondary" className="ml-2 gap-1 text-xs">
                   <Library className="h-3 w-3" />
