@@ -17,6 +17,9 @@ export function normalizeTitle(s: string): string {
     .trim()
 }
 
+/** For comparing titles: "Real-Time" and "Real Time" are the same. */
+export const titleKey = (title: string) => normalizeTitle(title).replace(/ /g, "")
+
 export function normalizeDoi(url: string | null | undefined): string | null {
   if (!url) return null
   const s = url.trim().toLowerCase()

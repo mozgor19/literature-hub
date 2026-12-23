@@ -16,6 +16,7 @@ interface Props {
 
 const SOURCE_LABELS: Record<string, string> = {
   openalex: "OpenAlex",
+  "openalex-works": "OpenAlex",
   crossref: "Crossref",
   semanticscholar: "Semantic Scholar",
 }
@@ -50,11 +51,12 @@ export function CitationRefreshButton({ articleId, citationCount, source, update
     }
   }
 
-  // Stored as "openalex:W123"; older rows hold only the service name.
-  const service = src?.split(":")[0] ?? ""
+  // Stored as "openalex-works:W123+W456", one ID per version; older rows hold only the service name.
+  const [service, record = ""] = src?.split(":") ?? [""]
+  const versions = service === "openalex-works" ? record.split("+").length : 1
   const sourceLabel = SOURCE_LABELS[service] ?? service
   const tooltipText = updatedAt && count !== null
-    ? `${sourceLabel} · ${new Date(updatedAt).toLocaleDateString("tr-TR")}`
+    ? `${sourceLabel}${versions > 1 ? ` · makalenin ${versions} sürümü birlikte` : ""} · ${new Date(updatedAt).toLocaleDateString("tr-TR")}`
     : "Atıf verisi yok"
 
   return (

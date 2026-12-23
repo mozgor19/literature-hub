@@ -24,6 +24,7 @@ ve [Semantic Versioning](https://semver.org/spec/v2.0.0.html) şemasını kullan
 - Etkin filtreler listenin üstünde tek tek kaldırılabiliyor; makaleden dönünce filtreler korunuyor.
 - Alanlar sayfasında makale sayıları; alan işlemleri tek menüde.
 - **Makale sohbeti tam metni okuyor**: Drive'daki PDF'in metni, taranmış dosyalarda PDF'in kendisi gönderilir; kapatılabilir.
+- Referanslarda havuzda bulunan makalelerin sağında "Havuzda" bağlantısı; başlık her zaman asıl kaynağı açar.
 - Birden fazla yapay zekâ anahtarı olanlar, kullanılacak olanı sohbet, etiket ve taslak düğmelerinin yanından seçebilir.
 - **Uygulama olarak yükleme**: üst çubukta ve kullanıcı menüsünde.
 - **Yapay zekâ seçimi**: Gemini, Claude, GPT, DeepSeek ve OpenRouter; model seçimi ve anahtar alma rehberi.
@@ -40,6 +41,8 @@ ve [Semantic Versioning](https://semver.org/spec/v2.0.0.html) şemasını kullan
 - **Referans listesi** OpenAlex'in ortak kotası dolduğunda da geliyor (kayıtlar tek tek, ücretsiz sorgulanıyor).
 - PDF'teki anahtar kelimeler satır sonunda kesilmiyor ("neural net-").
 - Sağlam bir PDF'in ara sıra "okunamadı" sayılması (makale yüklerken bilgiler boş kalıyordu).
+- **Atıf sayısı** makalenin konferans ve dergi sürümlerini birlikte sayıyor; aynı atıf iki kez sayılmıyor.
+- Tam metinde tablo hücreleri birbirine yapışmıyor, üsler doğru yazılıyor ("39.2 1.0 · 10^20").
 - Uygulama simgelerinin adresi yanlıştı; tarayıcılar yüklemeyi önermiyordu.
 - Atıf kaynağı yanıt vermediğinde hata yerine kayıtlı sayı gösteriliyor.
 - **Atıf sayısı** tam kayıttan (DOI / arXiv → OpenAlex) alınıyor ve o kayda sabitleniyor;

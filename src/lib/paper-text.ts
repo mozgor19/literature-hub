@@ -1,5 +1,5 @@
 import { downloadDriveFile } from "@/lib/drive"
-import { parsePdf } from "@/lib/parse-pdf"
+import { parsePdf, WITH_SPACING } from "@/lib/parse-pdf"
 
 /** About 100k tokens: enough for long papers, and a limit on what one question can cost. */
 const MAX_CHARS = 400_000
@@ -36,7 +36,7 @@ export function readPaper(driveFileId: string): Promise<Paper> {
   const paper = downloadDriveFile(driveFileId).then(async (file) => {
     if (!file.subarray(0, 1024).includes("%PDF-")) throw new Error("not a PDF")
     try {
-      const { text, numpages } = await parsePdf(file)
+      const { text, numpages } = await parsePdf(file, { ...WITH_SPACING })
       return toPaper(text, numpages, file)
     } catch (error) {
       // This parser is stricter than the AI providers, which may still open the file.

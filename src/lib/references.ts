@@ -19,17 +19,24 @@ export interface ReferenceList {
 const DAY = 24 * 60 * 60
 const MAX_REFERENCES = 500
 
+const RETRY_AFTER = 1000
+
 /**
  * GET through Next's data cache; reference lists practically never change.
- * Null means "unknown paper"; an outage throws.
+ * Null means "unknown paper"; an outage throws. A busy service is asked once more,
+ * because the fallbacks have shorter lists.
  */
-async function get(url: string, accept: string): Promise<Response | null> {
+async function get(url: string, accept: string, retry = true): Promise<Response | null> {
   const res = await fetch(url, {
     headers: { Accept: accept },
     signal: AbortSignal.timeout(10_000),
     next: { revalidate: 7 * DAY },
   })
   if (res.status === 404) return null
+  if (retry && (res.status === 429 || res.status >= 500)) {
+    await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER))
+    return get(url, accept, false)
+  }
   if (!res.ok) throw new Error(`${new URL(url).hostname} answered ${res.status}`)
   return res
 }

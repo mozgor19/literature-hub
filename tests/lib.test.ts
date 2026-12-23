@@ -4,7 +4,8 @@ import { decryptKey, encryptKey, keyStatus, parseKeys } from "@/lib/ai-keys"
 import { fieldAncestry, fieldAncestryFlat, flattenFields } from "@/lib/fields"
 import { keywordTags } from "@/lib/openalex"
 import { toPaper } from "@/lib/paper-text"
-import { parsePdf } from "@/lib/parse-pdf"
+import { libraryMatcher } from "@/lib/library-match"
+import { joinTextItems, parsePdf } from "@/lib/parse-pdf"
 import { extractKeywords } from "@/lib/pdf-metadata"
 import { extractArxivId, extractDoi } from "@/lib/identifiers"
 import { patentFields, slugify } from "@/lib/patents"
@@ -148,5 +149,32 @@ describe("paper text", () => {
     body += `xref\n0 6\n0000000000 65535 f \n${offsets.join("")}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${start}\n%%EOF`
     const { text, numpages } = await parsePdf(Buffer.from(body, "latin1"))
     expect([text.trim(), numpages]).toEqual(["Hello", 1])
+  })
+})
+
+describe("joinTextItems", () => {
+  const item = (str: string, x: number, y: number, width: number, size = 10) => ({ str, width, transform: [size, 0, 0, size, x, y] })
+  it("keeps table cells apart and exponents attached", () => {
+    expect(joinTextItems([
+      item("39.2", 0, 100, 20), item("1.0", 60, 100, 15), item("·10", 76, 100, 15), item("20", 91, 104, 8, 7),
+      item("x", 110, 100, 5), item("i", 115, 98, 3, 7), item("wo", 0, 88, 10), item("rd", 10, 88, 10),
+    ])).toBe("39.2 1.0·10^20 x_i\nword")
+  })
+})
+
+describe("libraryMatcher", () => {
+  const find = libraryMatcher([
+    { id: "a", title: "Access-Redundancy Tradeoffs in Quantized Linear Computations", source_url: "https://arxiv.org/abs/2305.06101v2" },
+    { id: "b", title: "Covering Codes", source_url: "https://doi.org/10.1016/ABC" },
+  ])
+  it("matches by DOI, arXiv number and title", () => {
+    expect(find({ title: "x", doi: "10.1016/abc" })).toBe("b")
+    expect(find({ title: "x", doi: "10.48550/arxiv.2305.06101" })).toBe("a")
+    expect(find({ title: "Access redundancy tradeoffs in quantized linear computations.", doi: null })).toBe("a")
+    expect(find({ title: "V. Ramkumar, Access-redundancy tradeoffs in quantized linear computations, IEEE, 2024", doi: null })).toBe("a")
+  })
+  it("does not match a different paper with a similar title", () => {
+    expect(find({ title: "Improved Bounds on Access-Redundancy Tradeoffs in Quantized Linear Computations", doi: null })).toBeNull()
+    expect(find({ title: "Smith, Covering codes, 1997", doi: null })).toBeNull()
   })
 })

@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { isCitationStale, lookupCitation, nextCitation, pickByTitle, type CitedArticle } from "@/lib/citations"
+import { isCitationStale, isSameWork, lookupCitation, nextCitation, pickByTitle, type CitedArticle } from "@/lib/citations"
 
 const article = (over: Partial<CitedArticle> = {}): CitedArticle => ({
   id: "a", title: "Attention Is All You Need", year: 2017, source_url: "https://arxiv.org/abs/1706.03762v5",
   citation_count: null, citation_count_source: null, citation_count_updated_at: null, ...over,
 })
 const pinned = (count: number, updated = new Date().toISOString()) => article({
-  citation_count: count, citation_count_source: "openalex:W1", citation_count_updated_at: updated,
+  citation_count: count, citation_count_source: "openalex-works:W1", citation_count_updated_at: updated,
 })
 
 function mockFetch(answer: (url: string) => { status: number; body?: unknown }) {
@@ -23,7 +23,7 @@ afterEach(() => vi.unstubAllGlobals())
 describe("lookupCitation", () => {
   it("resolves an arXiv link to its exact record", async () => {
     const urls = mockFetch(() => ({ status: 200, body: { id: "https://openalex.org/W9", cited_by_count: 5 } }))
-    expect(await lookupCitation(article())).toEqual({ count: 5, source: "openalex:W9" })
+    expect(await lookupCitation(article())).toEqual({ count: 5, source: "openalex-works:W9" })
     expect(urls).toHaveLength(1)
     expect(decodeURIComponent(urls[0])).toContain("/works/doi:10.48550/arXiv.1706.03762?")
   })
@@ -32,6 +32,32 @@ describe("lookupCitation", () => {
     await lookupCitation(pinned(6))
     expect(urls).toHaveLength(1)
     expect(urls[0]).toContain("/works/W1?")
+  })
+  describe("a paper with a conference and a journal version", () => {
+    const by = (...names: string[]) => names.map((display_name) => ({ author: { display_name } }))
+    const conference = { id: "https://openalex.org/W1", title: "Access-Redundancy Tradeoffs", publication_year: 2023, cited_by_count: 2, authorships: by("V. Ramkumar", "N. Raviv") }
+    const journal = { ...conference, id: "https://openalex.org/W2", title: "Access Redundancy Tradeoffs.", publication_year: 2024, cited_by_count: 6 }
+    const namesake = { ...conference, id: "https://openalex.org/W3", cited_by_count: 90, authorships: by("A. Bishop") }
+
+    it("counts the papers citing any version once", async () => {
+      const urls = mockFetch((url) => ({ status: 200, body:
+        url.includes("title.search") ? { results: [conference, journal, namesake] }
+          : url.includes("cites") ? { meta: { count: 7 } } : conference }))
+      expect(await lookupCitation(pinned(2))).toEqual({ count: 7, source: "openalex-works:W1+W2" })
+      expect(decodeURIComponent(urls[2])).toContain("filter=cites:W1|W2&")
+    })
+    it("keeps the single record when the search is not available, and tries again later", async () => {
+      mockFetch((url) => url.includes("title.search") ? { status: 429 } : { status: 200, body: conference })
+      const found = await lookupCitation(pinned(2))
+      expect(found).toEqual({ count: 2, source: "openalex:W1" })
+      expect(isCitationStale(article({ citation_count: 2, citation_count_source: found!.source, citation_count_updated_at: new Date().toISOString() }))).toBe(true)
+    })
+    it("tells versions from other papers", () => {
+      expect(isSameWork(conference, journal)).toBe(true)
+      expect(isSameWork(conference, namesake)).toBe(false)
+      expect(isSameWork(conference, { ...journal, title: "Improved Bounds on Access-Redundancy Tradeoffs" })).toBe(false)
+      expect(isSameWork(conference, { ...journal, authorships: [] })).toBe(false)
+    })
   })
   it("does not switch to another source during an outage", async () => {
     const urls = mockFetch(() => ({ status: 429 }))
@@ -68,7 +94,7 @@ describe("stored count", () => {
   it("never goes down and keeps its source", () => {
     expect(nextCitation(pinned(10), { count: 8, source: "openalex:W1" })).toMatchObject({ citation_count: 10 })
     expect(nextCitation(pinned(10), { count: 12, source: "openalex:W1" })).toMatchObject({ citation_count: 12 })
-    expect(nextCitation(pinned(10), null)).toMatchObject({ citation_count: 10, citation_count_source: "openalex:W1" })
+    expect(nextCitation(pinned(10), null)).toMatchObject({ citation_count: 10, citation_count_source: "openalex-works:W1" })
   })
   it("replaces a count from an unpinned lookup, even with a lower one", () => {
     const legacy = article({ citation_count: 15, citation_count_source: "openalex" })
