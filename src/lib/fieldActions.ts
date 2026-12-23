@@ -14,14 +14,12 @@ export async function collectSubtreeFieldIds(fieldId: string): Promise<string[]>
       byParent[f.parent_id].push(f.id)
     }
   }
-  const result: string[] = []
-  const queue = [fieldId]
-  while (queue.length > 0) {
-    const id = queue.shift()!
-    result.push(id)
-    for (const child of byParent[id] ?? []) queue.push(child)
+  const result = new Set([fieldId])
+  // A Set also visits items added while iterating, and cannot loop on a cycle.
+  for (const id of result) {
+    for (const child of byParent[id] ?? []) result.add(child)
   }
-  return result
+  return [...result]
 }
 
 /** Analyze articles in the subtree, split by owner. */
@@ -144,15 +142,21 @@ export async function executeMoveUpDelete(
   const targetDriveFolderId = parentField.drive_folder_id ?? process.env.DRIVE_ROOT_FOLDER_ID!
   const sourceDriveFolderId = field.drive_folder_id
 
-  const { data: directArticles } = await supabase
+  const { data: directArticles, error: articlesError } = await supabase
     .from("articles")
     .select("id, drive_file_id")
     .eq("field_id", fieldId)
 
-  const { data: directChildren } = await supabase
+  const { data: directChildren, error: childrenError } = await supabase
     .from("fields")
     .select("id, name, drive_folder_id")
-    .eq("parent_id", fieldId) as { data: FlatField[] | null }
+    .eq("parent_id", fieldId)
+
+  // An unread list would look like an empty field, and the source folder
+  // (with its files) would then be deleted.
+  if (articlesError || childrenError) {
+    return { error: "Alan içeriği okunamadı, işlem yapılmadı.", partial: false, details: "" }
+  }
 
   const movedArticleFiles: string[] = []
   const movedChildFolders: string[] = []
@@ -189,10 +193,14 @@ export async function executeMoveUpDelete(
   if ((directArticles ?? []).length > 0) {
     const grandparent = parentField.parent_id ? byId[parentField.parent_id] : null
     const newPath = grandparent ? `${grandparent.name} / ${parentField.name}` : parentField.name
-    await supabase
+    const { error } = await supabase
       .from("articles")
       .update({ field_id: field.parent_id, drive_folder_path: newPath })
       .eq("field_id", fieldId)
+    if (error) {
+      await attemptRollback([...movedArticleFiles, ...movedChildFolders], sourceDriveFolderId!, targetDriveFolderId)
+      return { error: `Makaleler güncellenemedi: ${error.message}`, partial: false, details: "Drive taşımaları geri alındı." }
+    }
   }
 
   for (const child of directChildren ?? []) {
@@ -202,12 +210,14 @@ export async function executeMoveUpDelete(
       .eq("field_id", child.id)
   }
   if ((directChildren ?? []).length > 0) {
-    await supabase.from("fields").update({ parent_id: field.parent_id }).eq("parent_id", fieldId)
-  }
-
-  // Delete now-empty Drive folder (best-effort — 404 gracefully handled in drive.ts)
-  if (sourceDriveFolderId) {
-    await deleteFileFromDrive(sourceDriveFolderId)
+    const { error } = await supabase.from("fields").update({ parent_id: field.parent_id }).eq("parent_id", fieldId)
+    if (error) {
+      return {
+        error: `Alt alanlar güncellenemedi: ${error.message}`,
+        partial: true,
+        details: "İçerik üst alana taşındı; alan silinmedi.",
+      }
+    }
   }
 
   // Remove all pending_field_actions for this field first (FK guard, migration 013
@@ -220,6 +230,16 @@ export async function executeMoveUpDelete(
       error: `Drive işlemi tamamlandı ama alan DB'den silinemedi: ${deleteErr.message}`,
       partial: true,
       details: "Drive'daki taşıma geçerli; alanı manuel olarak silin.",
+    }
+  }
+
+  // Delete the now-empty Drive folder last (best-effort): an article added to the
+  // field meanwhile makes the row delete above fail, which keeps its file safe.
+  if (sourceDriveFolderId) {
+    try {
+      await deleteFileFromDrive(sourceDriveFolderId)
+    } catch (err) {
+      console.error("Source Drive folder deletion failed (non-fatal):", err)
     }
   }
 
@@ -270,10 +290,19 @@ export async function expireOverduePendingActions(fieldId: string): Promise<void
 
   if (!expired?.length) return
 
-  await supabase
+  const ids = expired.map((e) => e.id)
+  const { error: expireError } = await supabase
     .from("pending_field_actions")
     .update({ status: "expired", completed_at: now })
-    .in("id", expired.map((e) => e.id))
+    .in("id", ids)
+  if (expireError) {
+    // Before migration 015 the CHECK constraint has no 'expired' value.
+    const { error } = await supabase
+      .from("pending_field_actions")
+      .update({ status: "cancelled", completed_at: now })
+      .in("id", ids)
+    if (error) return
+  }
 
   const notifications = expired.map((e) => ({
     user_id: e.initiated_by,
@@ -337,7 +366,7 @@ export async function finalizeApprovedAction(
 
   let result: ExecuteResult
   if (action.action_type === "move_up_delete") {
-    result = await executeMoveUpDelete(action.field_id)
+    result = await executeMoveUpDelete(action.field_id, action.initiated_by)
   } else {
     result = await executeRename(action.field_id, action.new_name!)
   }
@@ -352,10 +381,25 @@ export async function finalizeApprovedAction(
     user_id: action.initiated_by,
     type: "ok" in result ? "field_action_approved" : "field_action_rejected",
     actor_id: action.initiated_by,
-    pending_action_id: actionId,
+    // A completed move-up-delete removes the field, and the action row with it.
+    pending_action_id: "ok" in result && action.action_type === "move_up_delete" ? null : actionId,
   })
 
   return result
+}
+
+/** Recompute the stored "parent / field" path of articles in a field and its direct children. */
+export async function refreshArticlePaths(fieldId: string): Promise<void> {
+  const { data: fields } = await supabase.from("fields").select("id, name, parent_id")
+  const byId = new Map((fields ?? []).map((f) => [f.id, f]))
+  const affected = (fields ?? []).filter((f) => f.id === fieldId || f.parent_id === fieldId)
+  await Promise.all(affected.map((f) => {
+    const parent = f.parent_id ? byId.get(f.parent_id) : null
+    return supabase
+      .from("articles")
+      .update({ drive_folder_path: parent ? `${parent.name} / ${f.name}` : f.name })
+      .eq("field_id", f.id)
+  }))
 }
 
 /** Rename a field by ID — used internally after approval or directly. */

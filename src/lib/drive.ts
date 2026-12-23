@@ -1,11 +1,15 @@
-import { google } from "googleapis"
+// Import only the Drive API: the "googleapis" root loads every Google API
+// (~700 ms / ~90 MB extra on each cold start).
+import { auth as googleAuth, drive as createDriveClient, type drive_v3 } from "googleapis/build/src/apis/drive/index.js"
 import { Readable } from "stream"
+
+type DriveClient = drive_v3.Drive
 
 // ─── Client factories ─────────────────────────────────────────────────────────
 
-let _serviceAccountClient: ReturnType<typeof google.drive> | null = null
+let _serviceAccountClient: DriveClient | null = null
 
-function buildServiceAccountClient(): ReturnType<typeof google.drive> {
+function buildServiceAccountClient(): DriveClient {
   if (_serviceAccountClient) return _serviceAccountClient
 
   const raw = process.env.GOOGLE_SERVICE_ACCOUNT_JSON!
@@ -18,29 +22,29 @@ function buildServiceAccountClient(): ReturnType<typeof google.drive> {
   }
 
   const key = JSON.parse(decoded) as { client_email: string; private_key: string }
-  const auth = new google.auth.JWT({
+  const auth = new googleAuth.JWT({
     email: key.client_email,
     key: key.private_key,
     scopes: ["https://www.googleapis.com/auth/drive"],
   })
-  _serviceAccountClient = google.drive({ version: "v3", auth })
+  _serviceAccountClient = createDriveClient({ version: "v3", auth })
   return _serviceAccountClient
 }
 
-let _centralClient: ReturnType<typeof google.drive> | null = null
+let _centralClient: DriveClient | null = null
 
-function buildCentralCredentialClient(): ReturnType<typeof google.drive> {
+function buildCentralCredentialClient(): DriveClient {
   if (_centralClient) return _centralClient
 
   if (!process.env.CENTRAL_DRIVE_REFRESH_TOKEN) {
     throw new Error("CENTRAL_DRIVE_REFRESH_TOKEN ortam değişkeni ayarlanmamış.")
   }
-  const auth = new google.auth.OAuth2(
+  const auth = new googleAuth.OAuth2(
     process.env.GOOGLE_CLIENT_ID,
     process.env.GOOGLE_CLIENT_SECRET
   )
   auth.setCredentials({ refresh_token: process.env.CENTRAL_DRIVE_REFRESH_TOKEN })
-  _centralClient = google.drive({ version: "v3", auth })
+  _centralClient = createDriveClient({ version: "v3", auth })
   return _centralClient
 }
 
@@ -58,7 +62,7 @@ function buildCentralCredentialClient(): ReturnType<typeof google.drive> {
  * Permission guard (who CAN trigger an action) is enforced in the route handler
  * BEFORE calling Drive; this function is only the executor.
  */
-function getWriteClient(): ReturnType<typeof google.drive> {
+function getWriteClient(): DriveClient {
   if (process.env.GOOGLE_SERVICE_ACCOUNT_JSON) {
     try {
       return buildServiceAccountClient()
@@ -143,6 +147,7 @@ export async function uploadFileToDrive(
   const res = await withRetry(() =>
     drive.files.create({
       requestBody: { name: fileName, parents: [folderId] },
+      // A new stream per attempt: a retried one would already be consumed.
       media: { mimeType, body: Readable.from(buffer) },
       fields: "id,webViewLink",
     })
@@ -200,6 +205,29 @@ export async function moveDriveFile(
 }
 
 /**
+ * Move a file/folder into `toParentId`, whatever its current parents are.
+ * Returns a function that puts it back (best-effort).
+ */
+export async function moveToDriveFolder(
+  fileId: string,
+  toParentId: string
+): Promise<() => Promise<void>> {
+  const drive = getWriteClient()
+  const current = await withRetry(() => drive.files.get({ fileId, fields: "parents" }))
+  const from = (current.data.parents ?? []).filter((p) => p !== toParentId)
+  if (from.length === 0 && current.data.parents?.includes(toParentId)) return async () => {}
+  await moveDriveFile(fileId, toParentId, from.join(","))
+  return async () => {
+    if (from.length === 0) return
+    try {
+      await moveDriveFile(fileId, from[0], toParentId)
+    } catch (err) {
+      console.error(`Drive rollback failed (ID: ${fileId}):`, err)
+    }
+  }
+}
+
+/**
  * Copy a Drive file into a destination folder using the central credential.
  * The copy is owned by the central account. The original is NOT deleted.
  */
@@ -240,6 +268,7 @@ export async function listDriveFolders(
       q: `'${parentId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
       fields: "files(id,name)",
       orderBy: "name",
+      pageSize: 1000,
     })
   )
   return (res.data.files ?? []) as Array<{ id: string; name: string }>

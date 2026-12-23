@@ -16,6 +16,7 @@ import { DeleteProjectDialog } from "@/components/projects/DeleteProjectDialog"
 import { formatDate } from "@/lib/utils"
 import { Tooltip } from "@/components/ui/tooltip"
 import type { DBProject } from "@/types/database"
+import { fetchJson } from "@/lib/fetch-json"
 
 type ProjectWithCount = DBProject & { article_count: number }
 
@@ -24,12 +25,13 @@ export function ProjectList() {
   const [showCreate, setShowCreate] = useState(false)
   const [name, setName] = useState("")
   const [desc, setDesc] = useState("")
+  const [goals, setGoals] = useState("")
   const [creating, setCreating] = useState(false)
   const [deleteDialog, setDeleteDialog] = useState<{ id: string; name: string } | null>(null)
 
   const { data: projects = [], isLoading } = useQuery<ProjectWithCount[]>({
     queryKey: ["projects"],
-    queryFn: () => fetch("/api/projects").then((r) => r.json()),
+    queryFn: () => fetchJson("/api/projects"),
   })
 
   const handleCreate = async () => {
@@ -39,7 +41,7 @@ export function ProjectList() {
       const res = await fetch("/api/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim(), description: desc.trim() || null }),
+        body: JSON.stringify({ name: name.trim(), description: desc.trim() || null, goals: goals.trim() || null }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error)
@@ -48,6 +50,7 @@ export function ProjectList() {
       setShowCreate(false)
       setName("")
       setDesc("")
+      setGoals("")
       toast.success(`"${data.name}" projesi oluşturuldu`)
     } catch (err) {
       toast.error(String(err))
@@ -144,6 +147,16 @@ export function ProjectList() {
                 value={desc}
                 onChange={(e) => setDesc(e.target.value)}
                 placeholder="Proje açıklaması..."
+                rows={3}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="project-goals">Hedefler (isteğe bağlı)</Label>
+              <Textarea
+                id="project-goals"
+                value={goals}
+                onChange={(e) => setGoals(e.target.value)}
+                placeholder="Projenin hedefleri..."
                 rows={3}
               />
             </div>

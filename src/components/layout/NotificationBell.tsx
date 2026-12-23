@@ -49,6 +49,9 @@ function notificationText(n: NotificationWithDetails): string {
   }
   if (n.type === "field_action_approved") return `"${fieldName}" alan işlemi tamamlandı`
   if (n.type === "field_action_rejected") return `"${fieldName}" alan işlemi reddedildi`
+  if (n.type === "field_action_expired") return `"${fieldName}" alan işleminin onay süresi doldu`
+  if (n.type === "patent_moved") return `${name} eklediğiniz bir patenti taşıdı`
+  if (n.type === "article_recommended") return `${name} size bir makale önerdi`
   return `${name} bir bildirim gönderdi`
 }
 
@@ -60,8 +63,12 @@ export function NotificationBell() {
   const unread = notifications.filter((n) => !n.is_read).length
 
   const fetchNotifications = async () => {
-    const res = await fetch("/api/notifications")
-    if (res.ok) setNotifications(await res.json())
+    try {
+      const res = await fetch("/api/notifications")
+      if (res.ok) setNotifications(await res.json())
+    } catch {
+      // Offline or aborted: keep the current list, the next poll retries.
+    }
   }
 
   useEffect(() => {
@@ -69,6 +76,7 @@ export function NotificationBell() {
       void fetchNotifications()
     })
     const id = setInterval(() => {
+      if (document.hidden) return // refreshed on focus instead
       void fetchNotifications()
     }, 30_000)
     const onFocus = () => {
@@ -95,6 +103,10 @@ export function NotificationBell() {
     setOpen(false)
     if (n.type.startsWith("field_action_") || n.type === "field_renamed") {
       router.push("/fields")
+      return
+    }
+    if (n.type === "patent_moved") {
+      router.push("/patents")
       return
     }
     const article = n.article as { id: string } | null

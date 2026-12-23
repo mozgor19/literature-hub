@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from "@/components/ui/dialog"
+import { fetchJson } from "@/lib/fetch-json"
 
 interface Preview {
   directArticleCount: number
@@ -37,29 +38,24 @@ export function MoveUpDeleteDialog({ fieldId, fieldName, open, onOpenChange, onS
   const [confirmation, setConfirmation] = useState("")
   const [submitting, setSubmitting] = useState(false)
 
-  const load = async () => {
-    setStep("loading")
-    setPreview(null)
-    setConfirmation("")
-    const res = await fetch(`/api/fields/${fieldId}/move-up-delete`)
-    const data = await res.json() as Preview & { error?: string }
-    if (!res.ok) { toast.error(data.error ?? "Önizleme yüklenemedi"); onOpenChange(false); return }
-    setPreview(data)
-    setStep("preview")
-  }
-
-  // Controlled dialog: Radix does NOT fire onOpenChange(true) when `open` changes externally,
-  // so we use useEffect to trigger load/reset on every open/close transition.
+  // The parent mounts this dialog only while it is open, so the preview is
+  // loaded once per opening and the state always starts fresh.
   useEffect(() => {
-    if (open) {
-      load()
-    } else {
-      setStep("loading")
-      setPreview(null)
-      setConfirmation("")
-    }
+    let cancelled = false
+    fetchJson<Preview>(`/api/fields/${fieldId}/move-up-delete`)
+      .then((data) => {
+        if (cancelled) return
+        setPreview(data)
+        setStep("preview")
+      })
+      .catch((err: Error) => {
+        if (cancelled) return
+        toast.error(err.message)
+        onOpenChange(false)
+      })
+    return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
+  }, [fieldId])
 
   const handleExecute = async () => {
     if (!preview) return

@@ -2,13 +2,18 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
+import { useSession } from "next-auth/react"
 import { toast } from "sonner"
-import { ExternalLink, Copy, X, ArrowLeft, Check, Loader2, Trash2, BookMarked } from "lucide-react"
+import { ExternalLink, Copy, X, ArrowLeft, Check, Loader2, Trash2, BookMarked, GitBranch, Pencil, Plus } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DeleteProjectDialog } from "@/components/projects/DeleteProjectDialog"
+import { AttachDialog } from "@/components/projects/AttachDialog"
+import { ProjectChat } from "@/components/projects/ProjectChat"
+import { ProjectPatents, type ProjectPatent } from "@/components/projects/ProjectPatents"
+import { ReadingStateButton, type ReadingState } from "@/components/projects/ReadingStateButton"
 import { BibtexDialog } from "@/components/bibtex/BibtexDialog"
 import { articlesToBibtex } from "@/lib/bibtex"
 import {
@@ -16,26 +21,35 @@ import {
 } from "@/components/ui/table"
 import { formatYear, truncate, formatDate } from "@/lib/utils"
 import { Tooltip } from "@/components/ui/tooltip"
+import { FormDialog } from "@/components/ui/form-dialog"
+import { fetchJson, sendJson } from "@/lib/fetch-json"
 
 interface ProjectArticle {
   id: string
   title: string
   authors: string
   year: number | null
+  source_url: string | null
+  git_repo_url: string | null
   drive_web_link: string
   drive_folder_path: string
   field: { id: string; name: string; parent_id: string | null } | null
   tags: Array<{ id: string; name: string }>
   added_to_project_at: string
+  reading_state: ReadingState
 }
 
 interface ProjectData {
   id: string
   name: string
   description: string | null
+  /** Undefined until migration 017 adds the column. */
+  goals?: string | null
   created_at: string
+  created_by: string | null
   created_by_user: { name: string | null; email: string } | null
   articles: ProjectArticle[]
+  patents: ProjectPatent[]
 }
 
 function CopyBtn({ text }: { text: string }) {
@@ -63,10 +77,13 @@ export function ProjectDetail({ id }: { id: string }) {
   const [removing, setRemoving] = useState<string | null>(null)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
   const [bibtexOpen, setBibtexOpen] = useState(false)
+  const [attaching, setAttaching] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const { data: session } = useSession()
 
   const { data: project, isLoading } = useQuery<ProjectData>({
     queryKey: ["project", id],
-    queryFn: () => fetch(`/api/projects/${id}`).then((r) => r.json()),
+    queryFn: () => fetchJson(`/api/projects/${id}`),
   })
 
   const removeArticle = async (articleId: string, articleTitle: string) => {
@@ -108,6 +125,23 @@ export function ProjectDetail({ id }: { id: string }) {
     )
   }
 
+  const canEdit = !!session?.user && (session.user.isAdmin || project.created_by === session.user.id)
+
+  const extraActions = (article: ProjectArticle) => (
+    <>
+      <ReadingStateButton projectId={id} articleId={article.id} state={article.reading_state} canEdit={canEdit} />
+      {article.git_repo_url && (
+        <Tooltip content="Git deposunu aç">
+          <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
+            <a href={article.git_repo_url} target="_blank" rel="noopener noreferrer" aria-label="Git deposunu aç">
+              <GitBranch className="h-3.5 w-3.5" />
+            </a>
+          </Button>
+        </Tooltip>
+      )}
+    </>
+  )
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -119,7 +153,19 @@ export function ProjectDetail({ id }: { id: string }) {
               Projeler
             </Link>
           </Button>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {canEdit && (
+              <Button size="sm" onClick={() => setAttaching(true)}>
+                <Plus className="h-4 w-4 mr-1" />
+                Makale Ekle
+              </Button>
+            )}
+            {canEdit && (
+              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+                <Pencil className="h-4 w-4 mr-1" />
+                Düzenle
+              </Button>
+            )}
             {project.articles.length > 0 && (
               <Button variant="outline" size="sm" onClick={() => setBibtexOpen(true)}>
                 <BookMarked className="h-4 w-4 mr-1" />
@@ -135,6 +181,27 @@ export function ProjectDetail({ id }: { id: string }) {
         <h1 className="text-2xl font-bold tracking-tight">{project.name}</h1>
         {project.description && (
           <p className="text-muted-foreground mt-1">{project.description}</p>
+        )}
+        {project.goals && (
+          <p className="text-sm mt-2 whitespace-pre-wrap"><span className="font-medium">Hedefler: </span>{project.goals}</p>
+        )}
+        {editing && (
+          <FormDialog
+            title="Projeyi Düzenle"
+            fields={[
+              { name: "name", label: "Proje Adı", required: true, initial: project.name },
+              { name: "description", label: "Açıklama", type: "textarea", initial: project.description },
+              ...(project.goals === undefined ? [] : [
+                { name: "goals", label: "Hedefler", type: "textarea" as const, initial: project.goals, rows: 4 },
+              ]),
+            ]}
+            onSubmit={async (values) => {
+              await sendJson(`/api/projects/${id}`, "PATCH", values)
+              await Promise.all([["project", id], ["projects"]].map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+              toast.success("Proje güncellendi")
+            }}
+            onClose={() => setEditing(false)}
+          />
         )}
         <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
           <span>{project.articles.length} makale</span>
@@ -159,7 +226,7 @@ export function ProjectDetail({ id }: { id: string }) {
             {project.articles.map((article) => (
               <div key={article.id} className="rounded-lg border bg-card p-3 space-y-1.5">
                 <div className="flex items-start justify-between gap-2">
-                  <p className="font-medium text-sm leading-snug flex-1">{article.title}</p>
+                  <Link href={`/articles/${article.id}`} className="font-medium text-sm leading-snug flex-1 hover:underline">{article.title}</Link>
                   <span className="text-xs text-muted-foreground shrink-0">{formatYear(article.year)}</span>
                 </div>
                 <p className="text-xs text-muted-foreground">{truncate(article.authors, 60)}</p>
@@ -175,6 +242,7 @@ export function ProjectDetail({ id }: { id: string }) {
                   </div>
                 )}
                 <div className="flex items-center justify-end gap-1 pt-1">
+                  {extraActions(article)}
                   <Tooltip content="Drive'da aç">
                     <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
                       <a href={article.drive_web_link} target="_blank" rel="noopener noreferrer">
@@ -211,7 +279,7 @@ export function ProjectDetail({ id }: { id: string }) {
                   <TableRow key={article.id}>
                     <TableCell>
                       <div className="space-y-0.5">
-                        <p className="font-medium text-sm leading-snug">{article.title}</p>
+                        <Link href={`/articles/${article.id}`} className="block font-medium text-sm leading-snug hover:underline">{article.title}</Link>
                         <p className="text-xs text-muted-foreground">{truncate(article.authors, 60)}</p>
                       </div>
                     </TableCell>
@@ -229,6 +297,7 @@ export function ProjectDetail({ id }: { id: string }) {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center justify-end gap-1">
+                        {extraActions(article)}
                         <CopyBtn text={article.drive_web_link} />
                         <Tooltip content="Drive'da aç">
                           <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
@@ -252,6 +321,17 @@ export function ProjectDetail({ id }: { id: string }) {
             </Table>
           </div>
         </>
+      )}
+
+      <ProjectPatents projectId={id} patents={project.patents} canEdit={canEdit} />
+
+      <ProjectChat projectId={id} />
+
+      {attaching && (
+        <AttachDialog
+          kind="articles" projectId={id} attachedIds={new Set(project.articles.map((a) => a.id))}
+          onClose={() => setAttaching(false)}
+        />
       )}
 
       <DeleteProjectDialog

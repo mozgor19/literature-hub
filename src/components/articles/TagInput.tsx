@@ -5,6 +5,7 @@ import { X, Plus } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
 import { Badge } from "@/components/ui/badge"
 import type { DBTag } from "@/types/database"
+import { fetchJson } from "@/lib/fetch-json"
 
 interface SelectedTag {
   id: string | null  // null = new tag not yet in DB
@@ -24,7 +25,7 @@ export function TagInput({ value, onChange }: TagInputProps) {
   const { data: suggestions = [] } = useQuery<DBTag[]>({
     queryKey: ["tags", inputValue],
     queryFn: () =>
-      fetch(`/api/tags?q=${encodeURIComponent(inputValue)}`).then((r) => r.json()),
+      fetchJson(`/api/tags?q=${encodeURIComponent(inputValue)}`),
     enabled: inputValue.length > 0,
   })
 

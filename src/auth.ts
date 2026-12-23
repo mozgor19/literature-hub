@@ -1,6 +1,7 @@
 import NextAuth from "next-auth"
 import Google from "next-auth/providers/google"
 import { supabase } from "@/lib/supabase"
+import { isAdmin } from "@/lib/permissions"
 
 async function refreshGoogleAccessToken(token: {
   accessToken?: string
@@ -16,6 +17,7 @@ async function refreshGoogleAccessToken(token: {
     headers: {
       "Content-Type": "application/x-www-form-urlencoded",
     },
+    signal: AbortSignal.timeout(8000),
     body: new URLSearchParams({
       client_id: process.env.GOOGLE_CLIENT_ID!,
       client_secret: process.env.GOOGLE_CLIENT_SECRET!,
@@ -41,6 +43,7 @@ async function refreshGoogleAccessToken(token: {
     accessToken: tokens.access_token,
     expiresAt: Math.floor(Date.now() / 1000) + tokens.expires_in,
     refreshToken: tokens.refresh_token ?? token.refreshToken,
+    error: undefined,
   }
 }
 
@@ -65,6 +68,19 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: "jwt" },
   pages: { signIn: "/signin" },
   callbacks: {
+    signIn({ user }) {
+      // Optional allowlist; when unset, sign-in works exactly as before.
+      const allowed = (process.env.ALLOWED_EMAILS ?? "")
+        .split(",")
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean)
+      if (allowed.length === 0) return true
+      const email = (user.email ?? "").toLowerCase()
+      if (!email) return false
+      return isAdmin(email) || allowed.some((entry) =>
+        entry.startsWith("@") ? email.endsWith(entry) : email === entry
+      )
+    },
     async jwt({ token, account, user }) {
       if (account && user) {
         // First sign-in: persist/refresh Drive tokens and sync user to DB
@@ -118,12 +134,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       } catch (error) {
         console.error("Google token refresh failed:", error)
         token.error = "RefreshAccessTokenError"
+        // Without a back-off every request would wait on Google again.
+        token.expiresAt = Math.floor(Date.now() / 1000) + 10 * 60
       }
 
       return token
     },
     async session({ session, token }) {
-      session.accessToken = token.accessToken ?? undefined
+      // The Google access token stays in the encrypted cookie: /api/auth/session
+      // is readable by any script on the page and no client code needs it.
       session.user.id = token.dbUserId ?? token.sub!
       session.user.isAdmin = token.isAdmin ?? false
       session.error = token.error

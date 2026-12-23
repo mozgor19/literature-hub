@@ -30,8 +30,9 @@ export async function POST(_req: Request, { params }: Params) {
     .from("pending_field_actions")
     .update({ status: "rejected", completed_at: new Date().toISOString() })
     .eq("id", actionId)
+    .eq("status", "pending") // never overwrite a completed action
     .select("initiated_by")
-    .single()
+    .maybeSingle()
 
   // Notify initiator
   if (action?.initiated_by) {

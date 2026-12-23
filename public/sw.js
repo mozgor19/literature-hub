@@ -9,6 +9,6 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(clients.claim())
 })
 
-self.addEventListener("fetch", (event) => {
-  event.respondWith(fetch(event.request))
-})
+// Requests are left to the browser: proxying them through the worker added
+// latency to every request and broke streaming/aborted ones.
+self.addEventListener("fetch", () => {})

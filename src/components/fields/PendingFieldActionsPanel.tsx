@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { fetchJson } from "@/lib/fetch-json"
 
 interface ApprovalRow {
   id: string
@@ -38,7 +39,7 @@ export function PendingFieldActionsPanel() {
   const queryClient = useQueryClient()
   const { data, isLoading } = useQuery<PendingData>({
     queryKey: ["pending-field-actions"],
-    queryFn: () => fetch("/api/pending-field-actions").then((r) => r.json()),
+    queryFn: () => fetchJson("/api/pending-field-actions"),
     refetchInterval: 30_000,
   })
 

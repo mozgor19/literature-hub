@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog"
 import { Separator } from "@/components/ui/separator"
+import { SuggestTagsButton } from "@/components/ai/SuggestTagsButton"
 import { TagInput } from "./TagInput"
 import { AuthorInput, parseAuthorsText } from "./AuthorInput"
 import { OrgInput } from "./OrgInput"
@@ -22,6 +23,7 @@ import { FieldPathInput } from "@/components/fields/FieldPathInput"
 import type { SelectedAuthor } from "./AuthorInput"
 import type { SelectedOrg } from "./OrgInput"
 import type { DuplicateMatch } from "@/app/api/articles/check-duplicate/route"
+import { fetchJson } from "@/lib/fetch-json"
 
 // Flatten a recursive field tree into a list with readable path labels
 function flattenFields(
@@ -150,7 +152,7 @@ export function AddArticleForm() {
 
   const { data: fields = [] } = useQuery<FieldWithChildren[]>({
     queryKey: ["fields"],
-    queryFn: () => fetch("/api/fields").then((r) => r.json()),
+    queryFn: () => fetchJson("/api/fields"),
   })
 
   const flatFields = flattenFields(fields)
@@ -164,6 +166,11 @@ export function AddArticleForm() {
       manualOverridesRef.current = next
       return next
     })
+  }
+
+  const handleTagsChange = (nextTags: SelectedTag[]) => {
+    setTags(nextTags)
+    markManualOverride("tags")
   }
 
   const resetManualOverrides = () => {
@@ -604,14 +611,11 @@ export function AddArticleForm() {
 
         {/* Tags */}
         <div className="space-y-2">
-          <Label>Etiketler</Label>
-          <TagInput
-            value={tags}
-            onChange={(nextTags) => {
-              setTags(nextTags)
-              markManualOverride("tags")
-            }}
-          />
+          <div className="flex items-center justify-between">
+            <Label>Etiketler</Label>
+            <SuggestTagsButton title={title} abstract={abstract} tags={tags} onChange={handleTagsChange} />
+          </div>
+          <TagInput value={tags} onChange={handleTagsChange} />
         </div>
 
         {/* Organizations */}
@@ -630,6 +634,14 @@ export function AddArticleForm() {
           <label
             htmlFor="file-upload"
             className="flex flex-col items-center justify-center w-full h-32 rounded-md border-2 border-dashed border-input bg-background cursor-pointer hover:bg-accent/50 transition-colors"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault()
+              const dropped = e.dataTransfer.files[0]
+              if (!dropped) return
+              if (dropped.type !== "application/pdf") { toast.error("Yalnızca PDF dosyası yüklenebilir"); return }
+              void handleFileChange(dropped)
+            }}
           >
             {file ? (
               <div className="text-center">

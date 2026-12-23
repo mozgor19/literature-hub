@@ -2,29 +2,17 @@
 
 import { useCallback, useState } from "react"
 import { useRouter, useSearchParams, usePathname } from "next/navigation"
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { Search, X } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Separator } from "@/components/ui/separator"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { DebouncedInput } from "@/components/ui/debounced-input"
+import { FieldTreeFilter } from "@/components/fields/FieldTreeFilter"
 import type { FieldWithChildren, AuthorWithCount, OrgWithCount } from "@/types/database"
-import { buildFieldPath } from "@/lib/fields"
-
-const ALL_FIELDS_VALUE = "all"
-
-// Flatten recursive field tree into a flat list with indented labels (for dropdown options)
-function flattenFields(
-  fields: FieldWithChildren[],
-  depth = 0
-): Array<{ id: string; label: string }> {
-  return fields.flatMap((f) => [
-    { id: f.id, label: "  ".repeat(depth) + (depth > 0 ? "↳ " : "") + f.name },
-    ...flattenFields(f.children, depth + 1),
-  ])
-}
+import { fetchJson } from "@/lib/fetch-json"
 
 export function ArticleFilters() {
   const router = useRouter()
@@ -51,47 +39,40 @@ export function ArticleFilters() {
 
   const { data: fields = [] } = useQuery<FieldWithChildren[]>({
     queryKey: ["fields"],
-    queryFn: () => fetch("/api/fields").then((r) => r.json()),
+    queryFn: () => fetchJson("/api/fields"),
   })
 
   const { data: allTags = [] } = useQuery<Array<{ id: string; name: string }>>({
     queryKey: ["tags", "all"],
-    queryFn: () => fetch("/api/tags").then((r) => r.json()),
+    queryFn: () => fetchJson("/api/tags"),
   })
 
   const { data: authorSuggestions = [] } = useQuery<AuthorWithCount[]>({
     queryKey: ["authors", authorSearch],
-    queryFn: () => fetch(`/api/authors?q=${encodeURIComponent(authorSearch)}`).then((r) => r.json()),
+    queryFn: () => fetchJson(`/api/authors?q=${encodeURIComponent(authorSearch)}`),
     enabled: authorSearch.length > 0,
   })
 
-  // Pre-fetch selected authors' names for display
+  // Names of the selected authors, for display
   const { data: selectedAuthors = [] } = useQuery<AuthorWithCount[]>({
-    queryKey: ["authors-selected", selectedAuthorIds.join(",")],
-    queryFn: () =>
-      selectedAuthorIds.length > 0
-        ? fetch(`/api/authors?q=`).then((r) => r.json())
-        : Promise.resolve([]),
+    queryKey: ["authors-selected", authorsParam],
+    queryFn: () => fetchJson(`/api/authors?ids=${encodeURIComponent(authorsParam)}`),
     enabled: selectedAuthorIds.length > 0,
-    select: (data) => data.filter((a) => selectedAuthorIds.includes(a.id)),
+    placeholderData: keepPreviousData,
   })
 
   const { data: orgSuggestions = [] } = useQuery<OrgWithCount[]>({
     queryKey: ["orgs", orgSearch],
-    queryFn: () => fetch(`/api/organizations?q=${encodeURIComponent(orgSearch)}`).then((r) => r.json()),
+    queryFn: () => fetchJson(`/api/organizations?q=${encodeURIComponent(orgSearch)}`),
     enabled: orgSearch.length > 0,
   })
 
   const { data: selectedOrgs = [] } = useQuery<OrgWithCount[]>({
-    queryKey: ["orgs-selected", selectedOrgIds.join(",")],
-    queryFn: () =>
-      selectedOrgIds.length > 0 ? fetch(`/api/organizations?q=`).then((r) => r.json()) : Promise.resolve([]),
+    queryKey: ["orgs-selected", orgsParam],
+    queryFn: () => fetchJson(`/api/organizations?ids=${encodeURIComponent(orgsParam)}`),
     enabled: selectedOrgIds.length > 0,
-    select: (data) => data.filter((o) => selectedOrgIds.includes(o.id)),
+    placeholderData: keepPreviousData,
   })
-
-  const flatFields = flattenFields(fields)
-  const selectedFieldBreadcrumb = fieldId ? buildFieldPath(fieldId, fields) : ""
 
   const updateParam = useCallback(
     (key: string, value: string) => {
@@ -149,10 +130,10 @@ export function ArticleFilters() {
         <Label>Arama</Label>
         <div className="relative">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input
+          <DebouncedInput
             placeholder="Başlık, yazar, özet..."
             value={q}
-            onChange={(e) => updateParam("q", e.target.value)}
+            onCommit={(v) => updateParam("q", v)}
             className="pl-8"
           />
           {q && (
@@ -168,27 +149,10 @@ export function ArticleFilters() {
 
       <Separator />
 
-      {/* Field filter — flat recursive list */}
+      {/* Field filter — collapsible tree */}
       <div className="space-y-2">
         <Label>Alan</Label>
-        <Select
-          value={fieldId || ALL_FIELDS_VALUE}
-          onValueChange={(v) => updateParam("field_id", v === ALL_FIELDS_VALUE ? "" : v)}
-        >
-          <SelectTrigger>
-            <SelectValue placeholder="Tüm alanlar">
-              {fieldId ? (selectedFieldBreadcrumb || "Alan seçildi") : "Tüm Alanlar"}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL_FIELDS_VALUE}>Tüm Alanlar</SelectItem>
-            {flatFields.map(({ id, label }) => (
-              <SelectItem key={id} value={id} className="font-mono text-sm">
-                {label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <FieldTreeFilter fields={fields} value={fieldId} onChange={(id) => updateParam("field_id", id)} />
       </div>
 
       <Separator />
@@ -309,21 +273,21 @@ export function ArticleFilters() {
       <div className="space-y-2">
         <Label>Yıl Aralığı</Label>
         <div className="flex gap-2 items-center">
-          <Input
+          <DebouncedInput
             type="number"
             placeholder="1990"
             value={yearMin}
-            onChange={(e) => updateParam("year_min", e.target.value)}
+            onCommit={(v) => updateParam("year_min", v)}
             className="w-24"
             min={1900}
             max={2100}
           />
           <span className="text-muted-foreground text-sm">–</span>
-          <Input
+          <DebouncedInput
             type="number"
             placeholder="2025"
             value={yearMax}
-            onChange={(e) => updateParam("year_max", e.target.value)}
+            onCommit={(v) => updateParam("year_max", v)}
             className="w-24"
             min={1900}
             max={2100}

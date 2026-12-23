@@ -11,12 +11,16 @@ Araştırma grubunun ortak makale havuzu. PDF'leri Google Drive'da depolar, Supa
 | **Havuz** | Alan hiyerarşisi (Ana Alan → Alt Alan), Drive klasörlerine 1:1 |
 | **Makaleler** | PDF yükleme, Crossref/arXiv ile otomatik metadata doldurma, BibTeX dışa aktarım |
 | **Yazarlar** | Normalize yazar DB, ORCID/OpenAlex kimliği otomatik eşleştirme, profil linki |
-| **Projeler** | Makale referansları; kopya oluşturulmaz |
+| **Patentler** | Alan → Şirket → Alt alan → Patent ağacı, şirket yol haritası makalesi, PDF yükleme |
+| **Projeler** | Makale ve patent referansları, okuma listesi, ekip sohbeti; kopya oluşturulmaz |
+| **Notlar** | Kişisel Markdown + LaTeX notu, isteğe bağlı paylaşım, `.tex` / Overleaf aktarımı |
+| **Yapay zeka** | Kullanıcının kendi Claude API anahtarıyla makale ve proje sohbeti, istem iyileştirme |
+| **Referanslar** | Makalenin kaynakçası (OpenAlex / Crossref), havuzdaki makalelere bağlantı |
 | **Etiket & Kuruluş** | Çok boyutlu sınıflandırma, filtreler |
 | **Atıf sayısı** | Semantic Scholar entegrasyonu; makale detayında güncelleme butonu |
 | **Okuma durumu** | Kişisel `Okunmadı / Okunuyor / Okundu`; filtre ve sayaçlar |
 | **Yorumlar** | Makale detayında iç içe yorum; yorum sayısı rozeti |
-| **Bildirimler** | Yeni makale, yorum, alan işlemi onay/red, yeniden adlandırma, taşıma |
+| **Bildirimler** | Alan/etiket/yazar aboneliği, yeni makale, yorum, alan işlemi onay/red, yeniden adlandırma, taşıma |
 | **Alan yönetimi** | Alt alan yeniden adlandırma, taşı-ve-sil, onay akışı (başkasının makalesi varsa), admin override |
 | **Aktivite log** | rename/move işlemleri geri alınabilir (undo); çift onay koruması |
 | **UI** | Responsive (mobil kart + masaüstü tablo), PWA, tooltip, iki aşamalı silme |
@@ -69,6 +73,12 @@ Supabase SQL Editor'e `supabase/migrations/` altındaki dosyaları **sırayla** 
 ```bash
 npm run dev        # http://localhost:3000
 ```
+
+Kontroller: `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`
+(GitHub'da her PR'da `CI` iş akışı çalıştırır).
+
+Patent sayfalarını örnek veriyle denemek için (yalnızca geliştirme ortamında):
+`supabase/seed/patents_example.sql`.
 
 ---
 
@@ -130,9 +140,12 @@ SUPABASE_JWT_SECRET=
 
 # Admin
 ADMIN_EMAILS=             # Virgülle ayrılmış e-posta adresleri
+ALLOWED_EMAILS=           # Giriş yapabilenler (e-posta veya @alanadi); boşsa her Google hesabı girebilir
 
 # Opsiyonel
 CROSSREF_CONTACT_EMAIL=   # Crossref "polite pool" için e-posta (önerilir)
+SEMANTIC_SCHOLAR_API_KEY= # Atıf sayısı sorguları için
+AI_KEY_ENCRYPTION_SECRET= # Kullanıcı Claude anahtarlarını şifreler; boşsa NEXTAUTH_SECRET'tan türetilir
 ```
 
 ### `CENTRAL_DRIVE_REFRESH_TOKEN` nasıl alınır
@@ -194,7 +207,12 @@ Body: { "dry_run": false }
   ekleme sırasında uyarı verilir ama işlem durdurlmaz.
 - **Okuma durumu kişiseldir**: `article_read_status` tablosunda kullanıcı-makale
   bazında saklanır; başka kullanıcının durumunu değiştiremezsiniz.
-- **Bildirimler**: Yeni makale eklendiğinde ekleyen hariç tüm üyeler bildirim alır.
+- **Bildirimler**: Aboneliği olmayan üyeler her yeni makalede bildirim alır. Profil
+  sayfasından alan, etiket veya yazara abone olanlar yalnızca eşleşenleri alır.
+- **Patent dosyaları**: Drive'da `Patentler / <Alan> / <Şirket>` altına yüklenir.
+  Mevcut makale klasörleri taşınmaz.
+- **QA**: PR açıldığında `ready-for-qa` etiketi eklenir; `QA_ASSIGNEE` repo değişkeni
+  tanımlıysa o kişi etiketlenir. QA kutusu boş kapatılan issue yeniden açılır.
   Alan işlemi onayı veya reddi ilgili kullanıcılara iletilir.
 - **Admin yetkisi**: `ADMIN_EMAILS` ile belirlenir; sunucu tarafında kontrol edilir.
   Admin tüm onay akışlarını bypass eder ve her makaleyi/alanı silebilir.

@@ -42,6 +42,13 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 | `activity_log` | rename/move log + undo | `undone_at`, `undo_log_id` |
 | `pending_field_actions` | Alt alan silme onayı | `field_id` FK ON DELETE CASCADE |
 | `pending_field_action_approvals` | Onay satırları | ON DELETE CASCADE |
+| `patent_domains`, `patent_companies`, `company_domains` | Patent alanı, şirket ve ilişkisi | `slug`, `roadmap_content`, `drive_folder_id` |
+| `patent_subdomains`, `patents` | Alt alan ve patent | `patent_number` (unique), `added_by` |
+| `project_patents` | Proje↔patent ref | composite PK |
+| `article_notes` | Kişisel not | `is_public`, PK (user, article) |
+| `subscriptions` | Bildirim aboneliği | `field_id` / `tag_id` / `author_id` (tam biri) |
+| `user_ai_keys` | Şifreli Claude anahtarı | `encrypted_key` (AES-256-GCM) |
+| `project_messages`, `project_reading_items` | Proje sohbeti, okuma listesi | `is_ai`, `is_done` |
 
 ### Migration Listesi
 
@@ -61,6 +68,9 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 | 012 | `012_audit_fixes.sql` | activity_log action_type genişletme, expires_at |
 | 013 | `013_central_drive_and_permissions.sql` | FK CASCADE, field_renamed/article_moved bildirim tipleri |
 | 014 | `014_author_enrichment_and_new_article.sql` | authors external fields, new_article bildirim tipi |
+| 015 | `015_stability_indexes_rls.sql` | İndeksler, RLS sıkılaştırma, field_move / patent_* log tipleri |
+| 016 | `016_patents.sql` | Patent modülü |
+| 017 | `017_notes_subscriptions_ai_workspace.sql` | Notlar, abonelik, AI anahtarı, proje çalışma alanı |
 
 ---
 
@@ -99,7 +109,9 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 - `field_action_expired` — süresi doldu
 - `field_renamed` — alan yeniden adlandırıldı (bilgilendirme)
 - `article_moved` — makale taşındı (bilgilendirme)
-- `new_article` — yeni makale eklendi (tüm üyelere)
+- `new_article` — yeni makale eklendi (aboneliği eşleşenlere; aboneliği olmayanlara hepsi)
+- `patent_moved` — patent başka alt alana taşındı
+- `article_recommended` — bir üye makaleyi önerdi
 
 ### Aktivite Log & Undo
 - `rename` ve `move` geri alınabilir
@@ -133,6 +145,9 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 | `SUPABASE_SERVICE_ROLE_KEY` | ✓ | Sunucu taraflı Supabase |
 | `SUPABASE_JWT_SECRET` | ✓ | RLS second-line defense |
 | `ADMIN_EMAILS` | ✓ | Virgülle ayrılmış adminler |
+| `ALLOWED_EMAILS` | önerilir | Giriş izni listesi; boşsa herkes girebilir |
+| `AI_KEY_ENCRYPTION_SECRET` | önerilir | Kullanıcı Claude anahtarlarını şifreler |
+| `SEMANTIC_SCHOLAR_API_KEY` | opsiyonel | Atıf sorguları |
 | `CROSSREF_CONTACT_EMAIL` | önerilir | Polite pool UA header |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | opsiyonel | Service account (öncelikli Drive) |
 
@@ -155,6 +170,7 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 
 ## Bilinen Açık İşler / TODO
 
+- [ ] Migration 015, 016 ve 017 production Supabase'e apply edilmeli
 - [ ] Migration 013 ve 014 production Supabase'e apply edilmeli
 - [ ] `/api/admin/drive-migration/test-field` POST ile non-admin field klasörü göçü
 - [ ] Makale listesinde `normalized_authors[*].profile_url` gösterimi (kart view)

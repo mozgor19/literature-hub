@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
 import { isAdmin } from "@/lib/permissions"
+import { ApiError, jsonBody, route, text } from "@/lib/api"
+import { projectError, requireProjectEditor } from "@/lib/projects"
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -19,12 +21,24 @@ export async function GET(_request: Request, { params }: Params) {
 
   if (projErr) return NextResponse.json({ error: projErr.message }, { status: 404 })
 
-  const { data: paData } = await supabase
+  // The workspace tables are optional: without their migration the project
+  // still loads, just without patents and reading list.
+  const patentsPromise = supabase.from("project_patents").select("patent_id").eq("project_id", id)
+    .then(async ({ data: links }) => {
+      if (!links?.length) return []
+      const { data } = await supabase
+        .from("patents").select("id, title, patent_number, publication_date, external_url, drive_web_link")
+        .in("id", links.map((l) => l.patent_id)).order("title")
+      return data ?? []
+    })
+  const readingPromise = supabase.from("project_reading_items").select("article_id, is_done").eq("project_id", id)
+
+  const articlesPromise = supabase
     .from("project_articles")
     .select(
       `added_at, added_by,
       article:articles!article_id(
-        id, title, authors, year, drive_web_link, drive_folder_path, field_id, added_at,
+        id, title, authors, year, source_url, git_repo_url, drive_web_link, drive_folder_path, field_id, added_at,
         field:fields!field_id(id, name, parent_id),
         article_tags(tags(id, name))
       )`
@@ -32,17 +46,40 @@ export async function GET(_request: Request, { params }: Params) {
     .eq("project_id", id)
     .order("added_at", { ascending: false })
 
+  const [{ data: paData }, patents, { data: reading }] =
+    await Promise.all([articlesPromise, patentsPromise, readingPromise])
+  const readingState = new Map((reading ?? []).map((r) => [r.article_id, r.is_done ? "done" : "todo"]))
+
   const articles = (paData ?? []).map((row) => {
     const a = row.article as Record<string, unknown>
     return {
       ...a,
       tags: ((a.article_tags as Array<{ tags: unknown }>) ?? []).map((at) => at.tags).filter(Boolean),
       added_to_project_at: row.added_at,
+      reading_state: readingState.get(a.id as string) ?? "none",
     }
   })
 
-  return NextResponse.json({ ...project, articles })
+  return NextResponse.json({ ...project, articles, patents })
 }
+
+// PATCH { name, description, goals } — project owner or admin.
+export const PATCH = route<{ id: string }>(async ({ request, params: { id }, userId, admin }) => {
+  await requireProjectEditor(id, userId, admin)
+  const body = await jsonBody(request)
+  const name = text(body.name, 200)
+  if (!name) throw new ApiError(400, "Proje adı zorunludur")
+  const { error } = await supabase
+    .from("projects")
+    .update({
+      name,
+      ...("description" in body && { description: text(body.description, 5000) }),
+      ...("goals" in body && { goals: text(body.goals, 5000) }),
+    })
+    .eq("id", id)
+  if (error) return projectError(error)
+  return NextResponse.json({ ok: true })
+})
 
 export async function DELETE(_request: Request, { params }: Params) {
   const session = await auth()

@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
-import { unstable_cache, revalidateTag } from "next/cache"
+import { unstable_cache } from "next/cache"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
+import { revalidateFields } from "@/lib/cache"
 import { createDriveFolder } from "@/lib/drive"
 import type { FieldWithChildren } from "@/types/database"
 
@@ -110,7 +111,7 @@ export async function POST(request: Request) {
       lastField = await findOrCreateField(segment, currentParentId, session.user.id)
       currentParentId = lastField.id
     }
-    revalidateTag("fields", "max")
+    revalidateFields()
     return NextResponse.json(lastField!, { status: 201 })
   } catch (err) {
     console.error("Field creation failed:", err)

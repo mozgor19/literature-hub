@@ -5,6 +5,7 @@ import { X, Plus } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
 import { Badge } from "@/components/ui/badge"
 import type { OrgWithCount } from "@/types/database"
+import { fetchJson } from "@/lib/fetch-json"
 
 export interface SelectedOrg {
   id: string | null
@@ -18,7 +19,7 @@ export function OrgInput({ value, onChange }: { value: SelectedOrg[]; onChange: 
 
   const { data: suggestions = [] } = useQuery<OrgWithCount[]>({
     queryKey: ["orgs", inputValue],
-    queryFn: () => fetch(`/api/organizations?q=${encodeURIComponent(inputValue)}`).then((r) => r.json()),
+    queryFn: () => fetchJson(`/api/organizations?q=${encodeURIComponent(inputValue)}`),
     enabled: inputValue.length > 0,
   })
 

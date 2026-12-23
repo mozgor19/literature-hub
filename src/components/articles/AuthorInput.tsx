@@ -5,6 +5,7 @@ import { X, Plus } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
 import { Badge } from "@/components/ui/badge"
 import type { AuthorWithCount } from "@/types/database"
+import { fetchJson } from "@/lib/fetch-json"
 
 export interface SelectedAuthor {
   id: string | null  // null = new author not yet in DB
@@ -24,7 +25,7 @@ export function AuthorInput({ value, onChange }: AuthorInputProps) {
   const { data: suggestions = [] } = useQuery<AuthorWithCount[]>({
     queryKey: ["authors", inputValue],
     queryFn: () =>
-      fetch(`/api/authors?q=${encodeURIComponent(inputValue)}`).then((r) => r.json()),
+      fetchJson(`/api/authors?q=${encodeURIComponent(inputValue)}`),
     enabled: inputValue.length > 0,
   })
 

@@ -1,9 +1,14 @@
-import { NextResponse } from "next/server"
+import { NextResponse, after } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
-import { uploadFileToDrive, createDriveFolder } from "@/lib/drive"
+import { uploadFileToDrive, createDriveFolder, deleteFileFromDrive } from "@/lib/drive"
 import { enrichAuthors } from "@/lib/author-enrichment"
 import { bestLookup, type AuthorDetail } from "@/lib/metadata-lookup"
+import { collectSubtreeFieldIds } from "@/lib/fieldActions"
+import { upsertNames } from "@/lib/upsert-names"
+import { safeExternalUrl } from "@/lib/url"
+import { ilikeAny } from "@/lib/postgrest"
+import { newArticleRecipients } from "@/lib/subscriptions"
 
 function extractDoi(input: string | null): string | null {
   if (!input) return null
@@ -14,6 +19,15 @@ function extractDoi(input: string | null): string | null {
   }
   const match = value.match(/10\.\d{4,9}\/[^\s"'<>]+/i)
   return match ? match[0].replace(/[.,;:)>\]]+$/, "") : null
+}
+
+/** Remove the PDF uploaded in this same request when its record can't be saved. */
+async function removeUploadedFile(fileId: string): Promise<void> {
+  try {
+    await deleteFileFromDrive(fileId)
+  } catch (err) {
+    console.error(`Uploaded file cleanup failed (Drive ID: ${fileId}):`, err)
+  }
 }
 
 export async function GET(request: Request) {
@@ -71,16 +85,10 @@ export async function GET(request: Request) {
     orgFilteredIds = [...sets.reduce((a, b) => new Set([...a].filter((x) => b.has(x))), sets[0] ?? new Set<string>())]
   }
 
-  // Field filter: include all descendants at any depth (recursive walk)
+  // Field filter: include all descendants at any depth, unless `direct=1`
   let fieldIds: string[] | null = null
   if (fieldId) {
-    async function collectDescendants(id: string): Promise<string[]> {
-      const { data: children } = await supabase.from("fields").select("id").eq("parent_id", id)
-      const childIds = (children ?? []).map((f) => f.id)
-      const grandchildSets = await Promise.all(childIds.map(collectDescendants))
-      return [id, ...childIds, ...grandchildSets.flat()]
-    }
-    fieldIds = await collectDescendants(fieldId)
+    fieldIds = searchParams.get("direct") === "1" ? [fieldId] : await collectSubtreeFieldIds(fieldId)
   }
 
   const sortMap: Record<string, { column: string; ascending: boolean; nullsFirst?: boolean }> = {
@@ -96,7 +104,7 @@ export async function GET(request: Request) {
   let query = supabase
     .from("articles")
     .select(
-      `id, title, authors, year, source_url, notes, drive_web_link, drive_folder_path, field_id, added_at, added_by,
+      `id, title, authors, year, source_url, notes, git_repo_url, drive_web_link, drive_folder_path, field_id, added_at, added_by,
       citation_count, citation_count_source, citation_count_updated_at,
       field:fields!field_id(id, name, parent_id),
       article_tags(tag_id, tags(id, name)),
@@ -104,6 +112,7 @@ export async function GET(request: Request) {
       { count: "exact" }
     )
     .order(sortCol, { ascending: sortAsc, nullsFirst: nullsFirst ?? undefined })
+    .order("id") // tie-breaker: keeps paging stable when sort values are equal
     .range(offset, offset + limit - 1)
 
   if (fieldIds) query = query.in("field_id", fieldIds)
@@ -128,7 +137,7 @@ export async function GET(request: Request) {
   if (yearMin !== null) query = query.gte("year", yearMin)
   if (yearMax !== null) query = query.lte("year", yearMax)
   if (mine) query = query.eq("added_by", session.user.id)
-  if (q) query = query.or(`title.ilike.%${q}%,authors.ilike.%${q}%,abstract.ilike.%${q}%`)
+  if (q) query = query.or(ilikeAny(["title", "authors", "abstract"], q))
 
   // Read-status filter — scoped strictly to requesting user
   if (readStatusFilter === "reading" || readStatusFilter === "read") {
@@ -151,7 +160,12 @@ export async function GET(request: Request) {
     // If readIds is empty, all articles are unread — no extra filter needed
   }
 
-  const { data, error, count } = await query
+  // The status counters don't depend on the page contents: fetch them alongside.
+  const [{ data, error, count }, totalArticlesResult, allReadStatusResult] = await Promise.all([
+    query,
+    supabase.from("articles").select("id", { count: "exact", head: true }),
+    supabase.from("article_read_status").select("status").eq("user_id", session.user.id),
+  ])
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
   // Fetch project counts, comment counts, normalized authors, and orgs in parallel
@@ -213,10 +227,6 @@ export async function GET(request: Request) {
     my_read_status: (readStatusMap[a.id] ?? "unread") as "unread" | "reading" | "read",
   }))
 
-  const [totalArticlesResult, allReadStatusResult] = await Promise.all([
-    supabase.from("articles").select("id", { count: "exact", head: true }),
-    supabase.from("article_read_status").select("status").eq("user_id", session.user.id),
-  ])
   const readingCount = (allReadStatusResult.data ?? []).filter((row) => row.status === "reading").length
   const readCount = (allReadStatusResult.data ?? []).filter((row) => row.status === "read").length
   const articleCount = totalArticlesResult.count ?? 0
@@ -244,7 +254,7 @@ export async function POST(request: Request) {
   const title = formData.get("title") as string
   const year = formData.get("year") ? Number(formData.get("year")) : null
   const abstract = (formData.get("abstract") as string) || null
-  const source_url = (formData.get("source_url") as string) || null
+  const source_url = safeExternalUrl(formData.get("source_url") as string | null)
   const notes = (formData.get("notes") as string) || null
   const field_id = formData.get("field_id") as string
   const tagIds = JSON.parse((formData.get("tag_ids") as string) || "[]") as string[]
@@ -337,37 +347,25 @@ export async function POST(request: Request) {
   // Upsert new tags
   let allTagIds = [...tagIds]
   if (newTagNames.length > 0) {
-    const { data: createdTags, error: tagErr } = await supabase
-      .from("tags")
-      .upsert(
-        newTagNames.map((name) => ({ name: name.trim().toLowerCase() })),
-        { onConflict: "name" }
-      )
-      .select("id")
-    if (tagErr) {
-      return NextResponse.json(
-        { error: `Etiketler oluşturulamadı: ${tagErr.message}` },
-        { status: 500 }
-      )
+    try {
+      const created = await upsertNames("tags", newTagNames, (n) => n.toLowerCase())
+      allTagIds = [...new Set([...allTagIds, ...created])]
+    } catch (err) {
+      await removeUploadedFile(driveFileId)
+      return NextResponse.json({ error: `Etiketler oluşturulamadı: ${String(err)}` }, { status: 500 })
     }
-    allTagIds = [...allTagIds, ...(createdTags ?? []).map((t) => t.id)]
   }
 
   // Upsert new authors and collect all author IDs in position order
   let allAuthorIds = [...existingAuthorIds]
   if (newAuthorNames.length > 0) {
-    const { data: upserted, error: authorErr } = await supabase
-      .from("authors")
-      .upsert(
-        newAuthorNames.map((name) => ({ name: name.trim() })),
-        { onConflict: "name" }
-      )
-      .select("id, name")
-    if (authorErr) {
-      return NextResponse.json({ error: `Yazarlar kaydedilemedi: ${authorErr.message}` }, { status: 500 })
+    try {
+      // Preserve the order submitted by the client: existing first, then new
+      allAuthorIds = [...new Set([...allAuthorIds, ...await upsertNames("authors", newAuthorNames)])]
+    } catch (err) {
+      await removeUploadedFile(driveFileId)
+      return NextResponse.json({ error: `Yazarlar kaydedilemedi: ${String(err)}` }, { status: 500 })
     }
-    // Preserve the order submitted by the client: existing first, then new
-    allAuthorIds = [...allAuthorIds, ...(upserted ?? []).map((a) => a.id)]
   }
 
   // Derive the free-text authors string (reading order) for backward compat + display
@@ -399,10 +397,8 @@ export async function POST(request: Request) {
     .single()
 
   if (articleErr) {
-    return NextResponse.json(
-      { error: `Makale kaydedilemedi: ${articleErr.message}. Drive dosyası yüklendi (ID: ${driveFileId}).` },
-      { status: 500 }
-    )
+    await removeUploadedFile(driveFileId)
+    return NextResponse.json({ error: `Makale kaydedilemedi: ${articleErr.message}` }, { status: 500 })
   }
 
   // Link authors to article (position = index in allAuthorIds)
@@ -426,14 +422,11 @@ export async function POST(request: Request) {
   // Upsert organizations and link to article
   let allOrgIds = [...existingOrgIds]
   if (newOrgNames.length > 0) {
-    const { data: upsertedOrgs } = await supabase
-      .from("organizations")
-      .upsert(
-        newOrgNames.map((name) => ({ name: name.trim() })),
-        { onConflict: "name" }
-      )
-      .select("id")
-    allOrgIds = [...allOrgIds, ...(upsertedOrgs ?? []).map((o) => o.id)]
+    try {
+      allOrgIds = [...new Set([...allOrgIds, ...await upsertNames("organizations", newOrgNames)])]
+    } catch (err) {
+      console.error("Organization upsert failed (non-fatal):", err)
+    }
   }
   if (allOrgIds.length > 0) {
     await supabase
@@ -474,25 +467,29 @@ export async function POST(request: Request) {
     }
   }
 
-  // Notify all other users about the new article (best-effort)
-  try {
-    const { data: otherUsers } = await supabase
-      .from("users")
-      .select("id")
-      .neq("id", session.user.id)
-    if (otherUsers && otherUsers.length > 0) {
-      await supabase.from("notifications").insert(
-        otherUsers.map((u) => ({
-          user_id: u.id,
-          type: "new_article",
-          actor_id: session.user.id,
-          article_id: article.id,
-        }))
-      )
+  // Notify the other users after the response is sent (best-effort)
+  after(async () => {
+    try {
+      const recipients = await newArticleRecipients({
+        actorId: session.user.id,
+        fieldId: field_id,
+        tagIds: allTagIds,
+        authorIds: allAuthorIds,
+      })
+      if (recipients.length > 0) {
+        await supabase.from("notifications").insert(
+          recipients.map((userId) => ({
+            user_id: userId,
+            type: "new_article",
+            actor_id: session.user.id,
+            article_id: article.id,
+          }))
+        )
+      }
+    } catch (err) {
+      console.error("New-article notifications failed (non-fatal):", err)
     }
-  } catch (err) {
-    console.error("New-article notifications failed (non-fatal):", err)
-  }
+  })
 
   return NextResponse.json({ ...article, authorWarnings }, { status: 201 })
 }

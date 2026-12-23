@@ -11,14 +11,8 @@ import {
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import type { FieldWithChildren } from "@/types/database"
-import { buildFieldPath } from "@/lib/fields"
-
-function flattenFields(fields: FieldWithChildren[], depth = 0): Array<{ id: string; label: string }> {
-  return fields.flatMap((f) => [
-    { id: f.id, label: "  ".repeat(depth) + (depth > 0 ? "↳ " : "") + f.name },
-    ...flattenFields(f.children, depth + 1),
-  ])
-}
+import { buildFieldPath, flattenFields } from "@/lib/fields"
+import { fetchJson } from "@/lib/fetch-json"
 
 interface Props {
   articleId: string
@@ -37,7 +31,7 @@ export function MoveArticleDialog({ articleId, articleTitle, currentFieldId, ope
   const queryClient = useQueryClient()
   const { data: fields = [] } = useQuery<FieldWithChildren[]>({
     queryKey: ["fields"],
-    queryFn: () => fetch("/api/fields").then((r) => r.json()),
+    queryFn: () => fetchJson("/api/fields"),
     enabled: open,
   })
 

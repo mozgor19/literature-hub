@@ -20,7 +20,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Dosya çok büyük (maks 5 MB)" }, { status: 400 })
   }
 
-  const ext = file.name.split(".").pop()?.toLowerCase() ?? "jpg"
+  // Derive the extension from the validated type, not from the client's file name.
+  const ext = file.type === "image/jpg" ? "jpg" : file.type.split("/")[1]
   const path = `${session.user.id}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`
 
   const buffer = Buffer.from(await file.arrayBuffer())

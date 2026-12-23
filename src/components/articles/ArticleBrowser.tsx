@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useSearchParams, useRouter, usePathname } from "next/navigation"
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { SlidersHorizontal, X, BookMarked, Loader2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -61,6 +61,7 @@ export function ArticleBrowser() {
       if (!res.ok) throw new Error("Makaleler yüklenemedi")
       return res.json()
     },
+    placeholderData: keepPreviousData,
   })
 
   const handlePageChange = (newPage: number) => {

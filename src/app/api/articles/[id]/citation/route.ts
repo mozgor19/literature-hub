@@ -1,48 +1,7 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
-
-function extractDoi(url: string | null): string | null {
-  if (!url) return null
-  const value = url.trim()
-
-  try {
-    const parsed = new URL(value)
-    if (["doi.org", "dx.doi.org"].includes(parsed.hostname.toLowerCase())) {
-      return cleanDoi(decodeURIComponent(parsed.pathname.replace(/^\/+/, "")))
-    }
-  } catch {
-    // Not a URL; fall through to prefix/regex parsing.
-  }
-
-  const withoutPrefix = value.replace(/^(https?:\/\/(dx\.)?doi\.org\/|doi:)/i, "")
-  if (/^10\.\d{4,9}\/\S+/i.test(withoutPrefix)) return cleanDoi(withoutPrefix)
-
-  const match = value.match(/10\.\d{4,9}\/[^\s"'<>]+/i)
-  if (match) return cleanDoi(match[0])
-  return null
-}
-
-function cleanDoi(doi: string): string {
-  return doi.trim().replace(/[.,;:)>\]]+$/, "")
-}
-
-function extractArxivId(url: string | null): string | null {
-  if (!url) return null
-  const value = url.trim()
-  const patterns = [
-    /arxiv\.org\/abs\/([a-z-]+(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?|\d{4}\.\d{4,5}(?:v\d+)?)/i,
-    /arxiv\.org\/pdf\/([a-z-]+(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?|\d{4}\.\d{4,5}(?:v\d+)?)(?:\.pdf)?/i,
-    /arXiv:\s*([a-z-]+(?:\.[A-Z]{2})?\/\d{7}(?:v\d+)?|\d{4}\.\d{4,5}(?:v\d+)?)/i,
-  ]
-
-  for (const pattern of patterns) {
-    const match = value.match(pattern)
-    if (match?.[1]) return match[1].replace(/v\d+$/i, "")
-  }
-
-  return null
-}
+import { extractArxivId, extractDoi } from "@/lib/identifiers"
 
 function wordSimilarity(a: string, b: string): number {
   const words = (text: string) => new Set(
@@ -167,6 +126,31 @@ async function fetchCrossrefCitation(doi: string): Promise<{ count: number; sour
   return null
 }
 
+/**
+ * Each source counts citations differently, so falling through to another one
+ * whenever the first is rate-limited made the number jump on every refresh.
+ * Once an article has a source, only that source may update its count.
+ */
+async function fetchFromKnownSource(
+  source: string,
+  input: { doi: string | null; arxivId: string | null; title: string | null }
+): Promise<{ count: number; source: string } | null> {
+  if (source === "semanticscholar") {
+    return input.doi
+      ? fetchSemanticScholarCitation("DOI", input.doi)
+      : fetchSemanticScholarCitation("ARXIV", input.arxivId!)
+  }
+  if (source === "openalex") {
+    if (input.doi) return fetchOpenAlexByFilter(`doi:https://doi.org/${input.doi}`)
+    return (
+      await fetchOpenAlexByFilter(`locations.landing_page_url:https://arxiv.org/abs/${input.arxivId}`) ??
+      await fetchOpenAlexByFilter(`locations.landing_page_url:http://arxiv.org/abs/${input.arxivId}`) ??
+      await fetchOpenAlexByTitle(input.title)
+    )
+  }
+  return input.doi ? fetchCrossrefCitation(input.doi) : null
+}
+
 async function fetchCitationCount(input: {
   doi: string | null
   arxivId: string | null
@@ -200,7 +184,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
   const { data: article } = await supabase
     .from("articles")
-    .select("source_url, title")
+    .select("source_url, title, citation_count, citation_count_source")
     .eq("id", id)
     .single()
 
@@ -212,11 +196,17 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: "DOI veya arXiv ID bulunamadı" }, { status: 422 })
   }
 
-  const result = await fetchCitationCount({
-    doi,
-    arxivId,
-    title: article.title,
-  })
+  const input = { doi, arxivId, title: article.title }
+  const knownSource = article.citation_count !== null ? article.citation_count_source : null
+  const result = knownSource
+    ? await fetchFromKnownSource(knownSource, input)
+    : await fetchCitationCount(input)
+  if (!result && knownSource) {
+    return NextResponse.json(
+      { error: "Atıf kaynağı şu an yanıt vermiyor; mevcut değer korundu. Biraz sonra tekrar deneyin." },
+      { status: 502 }
+    )
+  }
   if (!result) return NextResponse.json({ error: "Atıf sayısı alınamadı" }, { status: 502 })
 
   const { data: updated, error } = await supabase

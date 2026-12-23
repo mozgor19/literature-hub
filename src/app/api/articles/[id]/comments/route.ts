@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server"
+import { NextResponse, after } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
 
@@ -135,13 +135,13 @@ export async function POST(req: Request, { params }: Params) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  // ── Fire-and-forget notifications (never block the response) ────────────────
-  void createNotifications({
+  // ── Notifications: after the response, but kept alive until they finish ─────
+  after(() => createNotifications({
     commentId: data.id,
     articleId: article_id,
     actorId: session.user.id,
     parentId: parent_id ?? null,
-  })
+  }))
 
   return NextResponse.json(data, { status: 201 })
 }

@@ -15,7 +15,7 @@ export async function PUT(req: Request, { params }: Params) {
 
   const trimmed = body?.trim()
   if (!trimmed) return NextResponse.json({ error: "Yorum boş olamaz" }, { status: 400 })
-  if (trimmed.length > 4000) return NextResponse.json({ error: "Yorum çok uzun" }, { status: 400 })
+  if (trimmed.length > 8000) return NextResponse.json({ error: "Yorum çok uzun" }, { status: 400 })
 
   const { data: comment } = await supabase
     .from("comments")

@@ -1,5 +1,17 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
+type NewTable<Row, Required extends keyof Row> = {
+  Row: Row
+  Insert: Pick<Row, Required> & Partial<Row>
+  Update: Partial<Row>
+  Relationships: []
+}
+
+export type PatentDomainRow = { id: string; name: string; slug: string; description: string | null; drive_folder_id: string | null; created_by: string | null; created_at: string }
+export type PatentCompanyRow = { id: string; name: string; slug: string; logo_url: string | null; summary: string | null; roadmap_content: string | null; created_by: string | null; created_at: string; updated_at: string }
+export type PatentSubdomainRow = { id: string; company_id: string; domain_id: string; name: string; description: string | null; created_by: string | null; created_at: string }
+export type PatentRow = { id: string; company_id: string; domain_id: string; subdomain_id: string | null; title: string; patent_number: string | null; abstract: string | null; inventors: string | null; filing_date: string | null; publication_date: string | null; external_url: string | null; drive_file_id: string | null; drive_web_link: string | null; added_by: string | null; created_at: string; updated_at: string }
+
 export type Database = {
   public: {
     Tables: {
@@ -58,9 +70,9 @@ export type Database = {
         ]
       }
       projects: {
-        Row: { id: string; name: string; description: string | null; created_by: string | null; created_at: string }
-        Insert: { id?: string; name: string; description?: string | null; created_by?: string | null; created_at?: string }
-        Update: { id?: string; name?: string; description?: string | null; created_by?: string | null; created_at?: string }
+        Row: { id: string; name: string; description: string | null; goals?: string | null; created_by: string | null; created_at: string }
+        Insert: { id?: string; name: string; description?: string | null; goals?: string | null; created_by?: string | null; created_at?: string }
+        Update: { id?: string; name?: string; description?: string | null; goals?: string | null; created_by?: string | null; created_at?: string }
         Relationships: [
           { foreignKeyName: "projects_created_by_fkey"; columns: ["created_by"]; isOneToOne: false; referencedRelation: "users"; referencedColumns: ["id"] }
         ]
@@ -144,6 +156,17 @@ export type Database = {
           { foreignKeyName: "article_read_status_article_id_fkey"; columns: ["article_id"]; isOneToOne: false; referencedRelation: "articles"; referencedColumns: ["id"] }
         ]
       }
+      patent_domains: NewTable<PatentDomainRow, "name" | "slug">
+      patent_companies: NewTable<PatentCompanyRow, "name" | "slug">
+      company_domains: NewTable<{ company_id: string; domain_id: string; drive_folder_id: string | null }, "company_id" | "domain_id">
+      patent_subdomains: NewTable<PatentSubdomainRow, "company_id" | "domain_id" | "name">
+      patents: NewTable<PatentRow, "company_id" | "domain_id" | "title">
+      project_patents: NewTable<{ project_id: string; patent_id: string; added_by: string | null; added_at: string }, "project_id" | "patent_id">
+      article_notes: NewTable<{ user_id: string; article_id: string; body: string; is_public: boolean; updated_at: string }, "user_id" | "article_id" | "body">
+      subscriptions: NewTable<{ id: string; user_id: string; field_id: string | null; tag_id: string | null; author_id: string | null; created_at: string }, "user_id">
+      user_ai_keys: NewTable<{ user_id: string; encrypted_key: string; key_hint: string; updated_at: string }, "user_id" | "encrypted_key" | "key_hint">
+      project_messages: NewTable<{ id: string; project_id: string; user_id: string | null; is_ai: boolean; body: string; created_at: string }, "project_id" | "body">
+      project_reading_items: NewTable<{ project_id: string; article_id: string; is_done: boolean; added_by: string | null; created_at: string }, "project_id" | "article_id">
     }
     Views: Record<string, never>
     Functions: Record<string, never>

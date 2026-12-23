@@ -1,0 +1,63 @@
+name: QA
+
+# 1. A pull request that is ready gets the "ready-for-qa" label and the tester is mentioned.
+# 2. An issue closed as completed while its QA checkbox is still empty is reopened.
+#
+# Optional repository variable QA_ASSIGNEE: GitHub username of the tester
+# (Settings > Secrets and variables > Actions > Variables).
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  issues:
+    types: [closed]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+env:
+  QA_LABEL: ready-for-qa
+  QA_ASSIGNEE: ${{ vars.QA_ASSIGNEE }}
+
+jobs:
+  request-qa:
+    # Pull requests from forks get a read-only token, so they are skipped.
+    if: >-
+      github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { QA_LABEL, QA_ASSIGNEE } = process.env
+            const issue = { ...context.repo, issue_number: context.payload.pull_request.number }
+            await github.rest.issues.createLabel({
+              ...context.repo, name: QA_LABEL, color: 'fbca04', description: 'Test Bekliyor',
+            }).catch((err) => { if (err.status !== 422) throw err }) // 422: already exists
+            await github.rest.issues.addLabels({ ...issue, labels: [QA_LABEL] })
+            const tester = QA_ASSIGNEE ? `@${QA_ASSIGNEE} ` : ''
+            await github.rest.issues.createComment({
+              ...issue,
+              body: `${tester}Bu PR **test bekliyor**. İlgili issue'daki kabul kriterlerini deneyin; ` +
+                'hepsi çalışıyorsa issue ve PR açıklamasındaki QA kutusunu işaretleyin.',
+            })
+
+  require-qa:
+    if: github.event_name == 'issues' && github.event.issue.state_reason == 'completed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const unchecked = /- \[ \] \**İsterler test edildi ve başarıyla çalışıyor/
+            if (!unchecked.test(context.payload.issue.body ?? '')) return
+            const issue = { ...context.repo, issue_number: context.payload.issue.number }
+            await github.rest.issues.update({ ...issue, state: 'open' })
+            await github.rest.issues.createComment({
+              ...issue,
+              body: 'Issue yeniden açıldı: "İsterler test edildi ve başarıyla çalışıyor" kutusu işaretlenmemiş. ' +
+                'Testi tamamlayıp kutuyu işaretledikten sonra kapatın.',
+            })

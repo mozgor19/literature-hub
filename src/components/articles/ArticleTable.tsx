@@ -22,6 +22,7 @@ import { formatYear, truncate } from "@/lib/utils"
 import { Tooltip } from "@/components/ui/tooltip"
 import type { ArticleWithRelations, FieldWithChildren } from "@/types/database"
 import { buildFieldPath } from "@/lib/fields"
+import { fetchJson } from "@/lib/fetch-json"
 
 interface Props {
   articles: ArticleWithRelations[]
@@ -55,16 +56,17 @@ function CitationBadge({ count }: { count: number | null }) {
   return <span className="text-xs tabular-nums">{count.toLocaleString("tr-TR")}</span>
 }
 
+function SortIcon({ col, sort }: { col: string; sort: string }) {
+  if (sort === `${col}_desc`) return <ChevronDown className="h-3 w-3 ml-0.5 inline" />
+  if (sort === `${col}_asc`) return <ChevronUp className="h-3 w-3 ml-0.5 inline" />
+  return <ChevronsUpDown className="h-3 w-3 ml-0.5 inline opacity-40" />
+}
+
 export function ArticleTable({ articles, isLoading, total, page, limit, onPageChange, sort, onSortChange }: Props) {
   const { data: allFields = [] } = useQuery<FieldWithChildren[]>({
     queryKey: ["fields"],
-    queryFn: () => fetch("/api/fields").then((r) => r.json()),
+    queryFn: () => fetchJson("/api/fields"),
   })
-  function SortIcon({ col }: { col: string }) {
-    if (sort === `${col}_desc`) return <ChevronDown className="h-3 w-3 ml-0.5 inline" />
-    if (sort === `${col}_asc`) return <ChevronUp className="h-3 w-3 ml-0.5 inline" />
-    return <ChevronsUpDown className="h-3 w-3 ml-0.5 inline opacity-40" />
-  }
   function toggleSort(col: string) {
     onSortChange(sort === `${col}_desc` ? `${col}_asc` : `${col}_desc`)
   }
@@ -231,12 +233,12 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
             <TableRow>
               <TableHead className="w-[33%]">Başlık / Yazarlar</TableHead>
               <TableHead className="w-[7%] cursor-pointer select-none" onClick={() => toggleSort("year")}>
-                Yıl <SortIcon col="year" />
+                Yıl <SortIcon col="year" sort={sort} />
               </TableHead>
               <TableHead className="w-[13%]">Alan</TableHead>
               <TableHead className="w-[18%]">Etiketler</TableHead>
               <TableHead className="w-[8%] cursor-pointer select-none" onClick={() => toggleSort("citation_count")}>
-                Atıf <SortIcon col="citation_count" />
+                Atıf <SortIcon col="citation_count" sort={sort} />
               </TableHead>
               <TableHead className="w-[9%]">Ekleyen</TableHead>
               <TableHead className="w-[12%] text-right">İşlemler</TableHead>

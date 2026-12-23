@@ -3,7 +3,10 @@ import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
 import { createUserScopedClient } from "@/lib/supabase-user"
 import { deleteFileFromDrive } from "@/lib/drive"
+import { upsertNames } from "@/lib/upsert-names"
 import { isAdmin } from "@/lib/permissions"
+import { revalidateFields } from "@/lib/cache"
+import { safeExternalUrl } from "@/lib/url"
 
 export async function GET(
   _request: Request,
@@ -38,7 +41,7 @@ export async function PATCH(
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
   const { id } = await params
-  const { data: article } = await supabase.from("articles").select("id, added_by").eq("id", id).single()
+  const { data: article } = await supabase.from("articles").select("id, added_by, source_url").eq("id", id).single()
   if (!article) return NextResponse.json({ error: "Makale bulunamadı" }, { status: 404 })
 
   const canEdit = isAdmin(session.user.email) || article.added_by === session.user.id
@@ -48,9 +51,10 @@ export async function PATCH(
     title?: string; year?: number | null; abstract?: string | null
     source_url?: string | null; notes?: string | null; git_repo_url?: string | null
     author_ids?: string[]; new_author_names?: string[]
+    tag_ids?: string[]; new_tags?: string[]
   }
 
-  type ArticleUpdate = { title?: string; year?: number | null; abstract?: string | null; source_url?: string | null; notes?: string | null; git_repo_url?: string | null; authors?: string; authors_needs_review?: boolean }
+  type ArticleUpdate = { title?: string; year?: number | null; abstract?: string | null; source_url?: string | null; notes?: string | null; git_repo_url?: string | null; authors?: string; authors_needs_review?: boolean; citation_count?: null; citation_count_source?: null; citation_count_updated_at?: null }
   const updates: ArticleUpdate = {}
   if (body.title !== undefined) {
     if (!body.title?.trim()) return NextResponse.json({ error: "Başlık boş olamaz" }, { status: 400 })
@@ -58,7 +62,13 @@ export async function PATCH(
   }
   if (body.year !== undefined) updates.year = body.year ?? null
   if (body.abstract !== undefined) updates.abstract = body.abstract?.trim() || null
-  if (body.source_url !== undefined) updates.source_url = body.source_url?.trim() || null
+  if (body.source_url !== undefined) updates.source_url = safeExternalUrl(body.source_url)
+  if (updates.source_url !== undefined && updates.source_url !== article.source_url) {
+    // The stored count (and its source) belongs to the previous link.
+    updates.citation_count = null
+    updates.citation_count_source = null
+    updates.citation_count_updated_at = null
+  }
   if (body.notes !== undefined) updates.notes = body.notes?.trim() || null
   if (body.git_repo_url !== undefined) {
     const raw = body.git_repo_url?.trim()
@@ -67,23 +77,59 @@ export async function PATCH(
 
   // Author update: replace normalized authors
   if (body.author_ids !== undefined || body.new_author_names !== undefined) {
-    const allAuthorIds = [...(body.author_ids ?? [])]
-    if ((body.new_author_names ?? []).length > 0) {
-      const { data: upserted } = await supabase
-        .from("authors")
-        .upsert((body.new_author_names!).map((n) => ({ name: n.trim() })), { onConflict: "name" })
-        .select("id")
-      allAuthorIds.push(...(upserted ?? []).map((a) => a.id))
+    let allAuthorIds: string[]
+    try {
+      allAuthorIds = [...new Set([
+        ...(body.author_ids ?? []),
+        ...await upsertNames("authors", body.new_author_names ?? []),
+      ])]
+    } catch (err) {
+      return NextResponse.json({ error: `Yazarlar kaydedilemedi: ${String(err)}` }, { status: 500 })
+    }
+    // Never replace the current authors with an empty list.
+    if (allAuthorIds.length === 0) {
+      return NextResponse.json({ error: "En az bir yazar ekleyin" }, { status: 400 })
     }
     const { data: authorRows } = await supabase.from("authors").select("id, name").in("id", allAuthorIds)
     const nameById = Object.fromEntries((authorRows ?? []).map((a) => [a.id, a.name]))
     updates.authors = allAuthorIds.map((id) => nameById[id] ?? "").filter(Boolean).join(", ")
     updates.authors_needs_review = false
-    await supabase.from("article_authors").delete().eq("article_id", id)
-    if (allAuthorIds.length > 0) {
-      await supabase.from("article_authors").insert(
-        allAuthorIds.map((authorId, position) => ({ article_id: id, author_id: authorId, position }))
-      )
+    // Write the new links before removing the old ones, so a failure never
+    // leaves the article without authors.
+    const { error: linkError } = await supabase.from("article_authors").upsert(
+      allAuthorIds.map((authorId, position) => ({ article_id: id, author_id: authorId, position })),
+      { onConflict: "article_id,author_id" }
+    )
+    const { error: unlinkError } = linkError ? { error: linkError } : await supabase
+      .from("article_authors").delete().eq("article_id", id).not("author_id", "in", `(${allAuthorIds.join(",")})`)
+    if (unlinkError) {
+      return NextResponse.json({ error: `Yazarlar güncellenemedi: ${unlinkError.message}` }, { status: 500 })
+    }
+  }
+
+  // Tag update: add the new links before removing the old ones, so a failure
+  // never leaves the article without tags.
+  if (body.tag_ids !== undefined || body.new_tags !== undefined) {
+    try {
+      const keep = [...new Set([
+        ...(body.tag_ids ?? []),
+        ...await upsertNames("tags", body.new_tags ?? [], (n) => n.toLowerCase()),
+      ])]
+      if (keep.length > 0) {
+        const { error } = await supabase
+          .from("article_tags")
+          .upsert(keep.map((tag_id) => ({ article_id: id, tag_id })), { onConflict: "article_id,tag_id" })
+        if (error) throw new Error(error.message)
+      }
+      const { data: current, error } = await supabase.from("article_tags").select("tag_id").eq("article_id", id)
+      if (error) throw new Error(error.message)
+      const removed = current.map((t) => t.tag_id).filter((tagId) => !keep.includes(tagId))
+      if (removed.length > 0) {
+        const { error } = await supabase.from("article_tags").delete().eq("article_id", id).in("tag_id", removed)
+        if (error) throw new Error(error.message)
+      }
+    } catch (err) {
+      return NextResponse.json({ error: `Etiketler güncellenemedi: ${String(err)}` }, { status: 500 })
     }
   }
 
@@ -144,9 +190,13 @@ export async function DELETE(
   // ── 4. Delete article row (user-scoped client → RLS second-line defense) ───
   // CASCADE on article_tags and project_articles cleans up all references.
   const userDb = await createUserScopedClient(session.user.id)
-  const { error: deleteError } = await userDb.from("articles").delete().eq("id", id)
+  const { data: deleted, error: deleteError } = await userDb.from("articles").delete().eq("id", id).select("id")
   if (deleteError) {
     return NextResponse.json({ error: deleteError.message }, { status: 500 })
+  }
+  // RLS hides rows instead of failing: no row back means nothing was deleted.
+  if (deleted.length === 0) {
+    return NextResponse.json({ error: "Makale kaydı silinemedi (veritabanı yetkisi reddetti)" }, { status: 500 })
   }
 
   // ── 5. Delete orphaned tags (tags no longer referenced by any article) ──────
@@ -173,7 +223,9 @@ export async function DELETE(
     new_value: {},
   })
 
-  // ── 7. Delete orphaned sub-field (no articles left + has a parent) ──────────
+  // ── 7. Delete orphaned sub-field (no articles, no sub-fields, has a parent) ─
+  // Deleting a Drive folder removes everything below it, so a field that still
+  // has sub-fields must be kept. If a count fails, treat the field as non-empty.
   let deletedSubfieldName: string | null = null
   if (article.field_id) {
     const { data: field } = await supabase
@@ -183,18 +235,29 @@ export async function DELETE(
       .single()
 
     if (field?.parent_id) {
-      const { count: remaining } = await supabase
-        .from("articles")
-        .select("id", { count: "exact", head: true })
-        .eq("field_id", field.id)
+      const [articlesLeft, childrenLeft] = await Promise.all([
+        supabase.from("articles").select("id", { count: "exact", head: true }).eq("field_id", field.id),
+        supabase.from("fields").select("id", { count: "exact", head: true }).eq("parent_id", field.id),
+      ])
+      const isEmpty =
+        !articlesLeft.error && !childrenLeft.error &&
+        articlesLeft.count === 0 && childrenLeft.count === 0
 
-      if ((remaining ?? 0) === 0) {
-        deletedSubfieldName = field.name
-        if (field.drive_folder_id) {
-          // 404 handled gracefully inside deleteFileFromDrive
-          await deleteFileFromDrive(field.drive_folder_id)
+      if (isEmpty) {
+        // Remove the row first: if it fails (e.g. an article was added meanwhile)
+        // the Drive folder stays untouched.
+        const { error: fieldDeleteError } = await supabase.from("fields").delete().eq("id", field.id)
+        if (!fieldDeleteError) {
+          deletedSubfieldName = field.name
+          revalidateFields()
+          if (field.drive_folder_id) {
+            try {
+              await deleteFileFromDrive(field.drive_folder_id)
+            } catch (err) {
+              console.error("Orphan field folder deletion failed (non-fatal):", err)
+            }
+          }
         }
-        await supabase.from("fields").delete().eq("id", field.id)
       }
     }
   }

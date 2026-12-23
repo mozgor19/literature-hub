@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
-import { revalidateTag } from "next/cache"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
+import { revalidateFields } from "@/lib/cache"
 import { isAdmin } from "@/lib/permissions"
 import { moveDriveFile } from "@/lib/drive"
 import { executeRename } from "@/lib/fieldActions"
@@ -46,12 +46,13 @@ export async function POST(_req: Request, { params }: Params) {
     }
 
     // Mark undone FIRST to prevent duplicate-undo race condition
-    const { error: markErr } = await supabase
+    const { data: marked, error: markErr } = await supabase
       .from("activity_log")
       .update({ undone_at: new Date().toISOString(), undone_by: session.user.id })
       .eq("id", logId)
       .is("undone_at", null) // only if not already undone
-    if (markErr) return NextResponse.json({ error: "Bu işlem zaten geri alınıyor" }, { status: 409 })
+      .select("id")
+    if (markErr || !marked?.length) return NextResponse.json({ error: "Bu işlem zaten geri alınıyor" }, { status: 409 })
 
     const result = await executeRename(entry.field_id, oldVal.name as string)
     if ("error" in result) {
@@ -69,7 +70,7 @@ export async function POST(_req: Request, { params }: Params) {
       undo_log_id: logId,
     }).select("id").single()
 
-    revalidateTag("fields", "max")
+    revalidateFields()
     return NextResponse.json({ ok: true, undo_log_id: undoEntry?.id })
   }
 
@@ -104,12 +105,13 @@ export async function POST(_req: Request, { params }: Params) {
     }
 
     // Mark undone FIRST to prevent duplicate-undo race condition
-    const { error: markErr } = await supabase
+    const { data: marked, error: markErr } = await supabase
       .from("activity_log")
       .update({ undone_at: new Date().toISOString(), undone_by: session.user.id })
       .eq("id", logId)
       .is("undone_at", null)
-    if (markErr) return NextResponse.json({ error: "Bu işlem zaten geri alınıyor" }, { status: 409 })
+      .select("id")
+    if (markErr || !marked?.length) return NextResponse.json({ error: "Bu işlem zaten geri alınıyor" }, { status: 409 })
 
     // Move Drive file back
     const oldDriveFolder = targetField.drive_folder_id ?? (oldVal.drive_parent_folder_id as string | null)

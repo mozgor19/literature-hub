@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
+import { escapeLike } from "@/lib/postgrest"
 
 export async function GET(request: Request) {
   const session = await auth()
@@ -10,9 +11,9 @@ export async function GET(request: Request) {
   const q = searchParams.get("q")?.trim()
 
   let query = supabase.from("tags").select("*").order("name")
-  if (q) query = query.ilike("name", `%${q}%`)
+  if (q) query = query.ilike("name", `%${escapeLike(q)}%`)
 
-  const { data, error } = await query.limit(50)
+  const { data, error } = await query.limit(q ? 50 : 1000)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
   return NextResponse.json(data ?? [])

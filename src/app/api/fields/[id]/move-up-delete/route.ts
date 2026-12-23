@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
-import { revalidateTag } from "next/cache"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
+import { revalidateFields } from "@/lib/cache"
 import { isAdmin } from "@/lib/permissions"
 import {
   buildMoveUpDeletePreview,
@@ -92,7 +92,7 @@ export async function POST(request: Request, { params }: Params) {
   if (isAdmin(session.user.email) || ownership.otherOwners.length === 0) {
     const result = await executeMoveUpDelete(id, session.user.id)
     if ("error" in result) return NextResponse.json({ error: result.error, details: result.details }, { status: 500 })
-    revalidateTag("fields", "max")
+    revalidateFields()
     return NextResponse.json({ status: "completed" })
   }
 

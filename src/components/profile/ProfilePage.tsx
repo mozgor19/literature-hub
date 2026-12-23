@@ -3,9 +3,11 @@
 import { useState } from "react"
 import Link from "next/link"
 import { useSession } from "next-auth/react"
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { BookText, Mail, UserCircle2 } from "lucide-react"
 import { ArticleTable } from "@/components/articles/ArticleTable"
+import { AiKeyCard } from "@/components/profile/AiKeyCard"
+import { SubscriptionsCard } from "@/components/profile/SubscriptionsCard"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { ArticleWithRelations } from "@/types/database"
@@ -28,6 +30,7 @@ export function ProfilePage() {
       if (!res.ok) throw new Error("Makaleler yüklenemedi")
       return res.json()
     },
+    placeholderData: keepPreviousData,
   })
 
   if (!session?.user) {
@@ -80,6 +83,11 @@ export function ProfilePage() {
             </div>
           </CardContent>
         </Card>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <SubscriptionsCard />
+        <AiKeyCard />
       </div>
 
       <div>

@@ -17,6 +17,7 @@ import {
 import { Tooltip } from "@/components/ui/tooltip"
 import { formatYear, truncate } from "@/lib/utils"
 import type { DuplicateGroup } from "@/app/api/articles/duplicates/route"
+import { fetchJson } from "@/lib/fetch-json"
 
 interface DeleteState { articleId: string; title: string; step: 1 | 2 }
 
@@ -28,7 +29,7 @@ export default function AdminDuplicatesPage() {
 
   const { data, isLoading, refetch } = useQuery<{ groups: DuplicateGroup[] }>({
     queryKey: ["admin-duplicates"],
-    queryFn: () => fetch("/api/articles/duplicates").then((r) => r.json()),
+    queryFn: () => fetchJson("/api/articles/duplicates"),
     enabled: !!session?.user?.isAdmin,
   })
 

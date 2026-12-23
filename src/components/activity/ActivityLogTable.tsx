@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip } from "@/components/ui/tooltip"
+import { fetchJson } from "@/lib/fetch-json"
 
 interface LogEntry {
   id: string
@@ -44,6 +45,14 @@ function actionLabel(entry: LogEntry): string {
       return `Proje oluşturuldu: "${(nw.name as string) ?? "—"}"`
     case "project_delete":
       return `Proje silindi: "${(old.name as string) ?? "—"}"`
+    case "field_move":
+      return `Alan taşındı: "${old.name}" → ${nw.parent_name ? `"${nw.parent_name}" altına` : "en üst seviyeye"}`
+    case "patent_add":
+      return `Patent eklendi: "${(nw.title as string) ?? "—"}"`
+    case "patent_move":
+      return `Patent farklı alt alana taşındı: "${(old.title as string) ?? "—"}"`
+    case "patent_delete":
+      return `Patent silindi: "${(old.title as string) ?? "—"}"`
     default:
       return entry.action_type
   }
@@ -68,7 +77,7 @@ export function ActivityLogTable({ isAdmin, currentUserId }: Props) {
 
   const { data: entries = [], isLoading } = useQuery<LogEntry[]>({
     queryKey: ["activity-log"],
-    queryFn: () => fetch("/api/activity-log").then((r) => r.json()),
+    queryFn: () => fetchJson("/api/activity-log"),
   })
 
   const handleUndo = async (entry: LogEntry) => {

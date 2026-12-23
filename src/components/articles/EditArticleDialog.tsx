@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 import { Loader2 } from "lucide-react"
@@ -10,9 +10,11 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
+import { SuggestTagsButton } from "@/components/ai/SuggestTagsButton"
+import { TagInput } from "@/components/articles/TagInput"
 import { AuthorInput, parseAuthorsText, type SelectedAuthor } from "@/components/articles/AuthorInput"
 
-interface ArticleData {
+export interface EditableArticle {
   id: string
   title: string
   authors: string
@@ -21,14 +23,16 @@ interface ArticleData {
   source_url: string | null
   notes: string | null
   git_repo_url: string | null
+  tags: Array<{ id: string; name: string }>
 }
 
 interface Props {
-  article: ArticleData
+  article: EditableArticle
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
+/** Mount only while open: the form state is initialised from `article` on mount. */
 export function EditArticleDialog({ article, open, onOpenChange }: Props) {
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -36,24 +40,12 @@ export function EditArticleDialog({ article, open, onOpenChange }: Props) {
 
   const [title, setTitle] = useState(article.title)
   const [authorList, setAuthorList] = useState<SelectedAuthor[]>(() => parseAuthorsText(article.authors))
+  const [tagList, setTagList] = useState<Array<{ id: string | null; name: string }>>(article.tags)
   const [year, setYear] = useState(article.year?.toString() ?? "")
   const [abstract, setAbstract] = useState(article.abstract ?? "")
   const [sourceUrl, setSourceUrl] = useState(article.source_url ?? "")
   const [notes, setNotes] = useState(article.notes ?? "")
   const [gitRepoUrl, setGitRepoUrl] = useState(article.git_repo_url ?? "")
-
-  // Reset form when dialog opens
-  useEffect(() => {
-    if (open) {
-      setTitle(article.title)
-      setAuthorList(parseAuthorsText(article.authors))
-      setYear(article.year?.toString() ?? "")
-      setAbstract(article.abstract ?? "")
-      setSourceUrl(article.source_url ?? "")
-      setNotes(article.notes ?? "")
-      setGitRepoUrl(article.git_repo_url ?? "")
-    }
-  }, [open, article])
 
   const handleSave = async () => {
     if (!title.trim()) { toast.error("Başlık zorunludur"); return }
@@ -76,6 +68,8 @@ export function EditArticleDialog({ article, open, onOpenChange }: Props) {
           git_repo_url: gitRepoUrl || null,
           author_ids: existingIds,
           new_author_names: newNames,
+          tag_ids: tagList.flatMap((t) => t.id ?? []),
+          new_tags: tagList.filter((t) => t.id === null).map((t) => t.name),
         }),
       })
       const data = await res.json() as { error?: string }
@@ -83,7 +77,10 @@ export function EditArticleDialog({ article, open, onOpenChange }: Props) {
 
       toast.success("Makale güncellendi")
       onOpenChange(false)
-      await queryClient.invalidateQueries({ queryKey: ["articles"] })
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["articles"] }),
+        queryClient.invalidateQueries({ queryKey: ["tags"] }),
+      ])
       router.refresh()
     } catch {
       toast.error("Bir hata oluştu")
@@ -120,6 +117,14 @@ export function EditArticleDialog({ article, open, onOpenChange }: Props) {
               min={1900}
               max={2100}
             />
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label>Etiketler</Label>
+              <SuggestTagsButton title={title} abstract={abstract} tags={tagList} onChange={setTagList} />
+            </div>
+            <TagInput value={tagList} onChange={setTagList} />
           </div>
 
           <div className="space-y-2">

@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import {
   FolderOpen, FolderClosed, Plus, Loader2,
-  ChevronDown, ChevronRight, Trash2, Pencil, Check, X, ArrowUpFromLine,
+  ChevronDown, ChevronRight, Trash2, Pencil, Check, X, ArrowUpFromLine, FolderInput,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -19,6 +19,9 @@ import type { FieldWithChildren } from "@/types/database"
 import { MoveUpDeleteDialog } from "./MoveUpDeleteDialog"
 import { PendingFieldActionsPanel } from "./PendingFieldActionsPanel"
 import { FieldPathInput } from "./FieldPathInput"
+import { FieldArticles } from "./FieldArticles"
+import { MoveFieldDialog } from "./MoveFieldDialog"
+import { fetchJson } from "@/lib/fetch-json"
 
 // ── Recursive field node ──────────────────────────────────────────────────────
 
@@ -31,6 +34,7 @@ function FieldNode({
   onDelete,
   onRename,
   onMoveUpDelete,
+  onMove,
   deletingId,
   renamingId,
 }: {
@@ -42,6 +46,7 @@ function FieldNode({
   onDelete: (id: string, name: string) => void
   onRename: (id: string, newName: string) => Promise<void>
   onMoveUpDelete: (id: string, name: string) => void
+  onMove: (field: FieldWithChildren) => void
   deletingId: string | null
   renamingId: string | null
 }) {
@@ -80,15 +85,12 @@ function FieldNode({
         <button
           type="button"
           className="flex items-center gap-2 flex-1 text-left min-w-0"
-          onClick={() => !editing && hasChildren && toggleExpand(field.id)}
+          aria-expanded={isExpanded}
+          onClick={() => !editing && toggleExpand(field.id)}
         >
-          {hasChildren ? (
-            isExpanded
-              ? <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
-              : <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
-          ) : (
-            <span className="w-4 shrink-0" />
-          )}
+          {isExpanded
+            ? <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
+            : <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />}
           {hasChildren
             ? <FolderOpen className="h-4 w-4 text-primary shrink-0" />
             : <FolderClosed className="h-4 w-4 text-muted-foreground shrink-0" />}
@@ -163,6 +165,16 @@ function FieldNode({
               </Button>
             </Tooltip>
 
+            {/* Taşı — herkes yapabilir */}
+            <Tooltip content="Alanı başka bir alanın altına taşı">
+              <Button
+                variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground shrink-0"
+                onClick={() => onMove(field)}
+              >
+                <FolderInput className="h-3.5 w-3.5" />
+              </Button>
+            </Tooltip>
+
             {/* Sil (boş alan) — herkes yapabilir */}
             {field.children.length === 0 && (
               <Tooltip content="Alanı ve Drive klasörünü sil">
@@ -194,8 +206,8 @@ function FieldNode({
         )}
       </div>
 
-      {/* Recursive children */}
-      {isExpanded && hasChildren && (
+      {/* Recursive children, then the field's own articles */}
+      {isExpanded && (
         <div className="border-l border-border/40 ml-6">
           {field.children.map((child) => (
             <FieldNode
@@ -208,10 +220,12 @@ function FieldNode({
               onDelete={onDelete}
               onRename={onRename}
               onMoveUpDelete={onMoveUpDelete}
+              onMove={onMove}
               deletingId={deletingId}
               renamingId={renamingId}
             />
           ))}
+          <FieldArticles fieldId={field.id} depth={depth} hasChildren={hasChildren} />
         </div>
       )}
     </div>
@@ -230,11 +244,12 @@ export function FieldTree() {
   const [creating, setCreating] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [moveTarget, setMoveTarget] = useState<FieldWithChildren | null>(null)
   const [moveUpDeleteTarget, setMoveUpDeleteTarget] = useState<{ id: string; name: string } | null>(null)
 
   const { data: fields = [], isLoading } = useQuery<FieldWithChildren[]>({
     queryKey: ["fields"],
-    queryFn: () => fetch("/api/fields").then((r) => r.json()),
+    queryFn: () => fetchJson("/api/fields"),
   })
 
   const toggleExpand = (id: string) => {
@@ -366,6 +381,7 @@ export function FieldTree() {
                 onDelete={handleDelete}
                 onRename={handleRename}
                 onMoveUpDelete={(id, name) => setMoveUpDeleteTarget({ id, name })}
+                onMove={setMoveTarget}
                 deletingId={deletingId}
                 renamingId={renamingId}
               />
@@ -380,6 +396,10 @@ export function FieldTree() {
       </div>
 
       <PendingFieldActionsPanel />
+
+      {moveTarget && (
+        <MoveFieldDialog field={moveTarget} fields={fields} onClose={() => setMoveTarget(null)} />
+      )}
 
       {moveUpDeleteTarget && (
         <MoveUpDeleteDialog

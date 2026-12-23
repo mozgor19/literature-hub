@@ -12,53 +12,10 @@ import { Textarea } from "@/components/ui/textarea"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { formatDate } from "@/lib/utils"
+import { RichText } from "@/components/ui/rich-text"
 import { Tooltip } from "@/components/ui/tooltip"
 import type { CommentWithUser } from "@/types/database"
-
-// ── XSS-safe body renderer ────────────────────────────────────────────────────
-
-function escHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;").replace(/'/g, "&#039;")
-}
-
-function renderText(chunk: string): string {
-  const URL_RE = /https?:\/\/[^\s<>"']+/g
-  const parts: string[] = []
-  let last = 0
-  for (const m of chunk.matchAll(URL_RE)) {
-    parts.push(escHtml(chunk.slice(last, m.index)))
-    const url = escHtml(m[0])
-    parts.push(
-      `<a href="${url}" target="_blank" rel="noopener noreferrer" class="text-primary underline hover:opacity-80">${url}</a>`
-    )
-    last = m.index! + m[0].length
-  }
-  parts.push(escHtml(chunk.slice(last)))
-  return parts.join("")
-    .replace(/\*\*([^*<\n]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/\n/g, "<br>")
-}
-
-// Handles text + ![](url) image markdown
-function renderBody(raw: string): string {
-  const IMG_RE = /!\[([^\]]*)\]\((https?:\/\/[^\s)>"]+)\)/g
-  const result: string[] = []
-  let pos = 0
-  for (const m of raw.matchAll(IMG_RE)) {
-    if (m.index! > pos) result.push(renderText(raw.slice(pos, m.index)))
-    const url = escHtml(m[2])
-    const alt = escHtml(m[1] || "görsel")
-    result.push(
-      `<img src="${url}" alt="${alt}" data-lightbox="${url}" ` +
-      `class="mt-2 max-w-full rounded-lg cursor-zoom-in block" style="max-height:360px;object-fit:contain" />`
-    )
-    pos = m.index! + m[0].length
-  }
-  if (pos < raw.length) result.push(renderText(raw.slice(pos)))
-  return result.join("")
-}
+import { fetchJson } from "@/lib/fetch-json"
 
 // ── Thread builder ────────────────────────────────────────────────────────────
 
@@ -215,7 +172,7 @@ function CommentInput({
       <ImagePreviews images={images} onRemove={removeImage} />
       <div className="flex items-center justify-between">
         <p className="text-xs text-muted-foreground">
-          Ctrl+Enter · **kalın** · görsel ekle
+          Ctrl+Enter · **kalın** · $LaTeX$ · görsel ekle
         </p>
         <div className="flex gap-1">
           <input
@@ -355,14 +312,7 @@ function CommentItem({
             submitLabel="Kaydet"
           />
         ) : (
-          <div
-            className="text-sm leading-relaxed"
-            dangerouslySetInnerHTML={{ __html: renderBody(comment.body ?? "") }}
-            onClick={(e) => {
-              const img = (e.target as HTMLElement).closest<HTMLImageElement>("img[data-lightbox]")
-              if (img) onLightbox(img.dataset.lightbox!)
-            }}
-          />
+          <RichText text={comment.body ?? ""} onImageClick={onLightbox} />
         )}
 
         {/* Actions */}
@@ -454,7 +404,7 @@ export function CommentSection({
 
   const { data: rawComments = [], isLoading } = useQuery<CommentWithUser[]>({
     queryKey: ["comments", articleId],
-    queryFn: () => fetch(`/api/articles/${articleId}/comments`).then((r) => r.json()),
+    queryFn: () => fetchJson(`/api/articles/${articleId}/comments`),
     refetchInterval: 15_000,
     refetchOnWindowFocus: true,
     staleTime: 10_000,

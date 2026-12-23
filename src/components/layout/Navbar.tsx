@@ -4,7 +4,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { signOut } from "next-auth/react"
 import { useSession } from "next-auth/react"
-import { BookOpen, BookText, FolderTree, LogOut, FolderOpen, ChevronDown, User, ShieldAlert, History } from "lucide-react"
+import { BookOpen, BookText, FolderTree, LogOut, FolderOpen, ChevronDown, User, ShieldAlert, History, ScrollText } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -15,6 +15,7 @@ import { NotificationBell } from "@/components/layout/NotificationBell"
 
 const navLinks = [
   { href: "/articles", label: "Makaleler", icon: BookText },
+  { href: "/patents", label: "Patentler", icon: ScrollText },
   { href: "/fields", label: "Alanlar", icon: FolderTree },
   { href: "/projects", label: "Projeler", icon: FolderOpen },
   { href: "/activity", label: "Aktivite", icon: History },
@@ -41,7 +42,7 @@ export function Navbar() {
               href={href}
               className={cn(
                 "flex items-center gap-1.5 rounded-md px-2 sm:px-3 py-1.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground",
-                pathname === href
+                pathname === href || (href === "/patents" && pathname.startsWith("/patents/"))
                   ? "bg-accent text-accent-foreground"
                   : "text-muted-foreground"
               )}

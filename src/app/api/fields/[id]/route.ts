@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
-import { revalidateTag } from "next/cache"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
+import { revalidateFields } from "@/lib/cache"
 import { deleteFileFromDrive } from "@/lib/drive"
 import { isAdmin } from "@/lib/permissions"
 import { executeRename } from "@/lib/fieldActions"
@@ -80,7 +80,7 @@ export async function PATCH(request: Request, { params }: Params) {
     // Ignore insert errors — notification failure must not fail the rename
   }
 
-  revalidateTag("fields", "max")
+  revalidateFields()
   return NextResponse.json({ ok: true, name: trimmedName })
 }
 
@@ -116,7 +116,7 @@ export async function DELETE(_req: Request, { params }: Params) {
   }
 
   // Block deletion if this field still has articles
-  const { count: articleCount } = await supabase
+  const { count: articleCount, error: articleCountError } = await supabase
     .from("articles")
     .select("id", { count: "exact", head: true })
     .eq("field_id", id)
@@ -129,10 +129,15 @@ export async function DELETE(_req: Request, { params }: Params) {
   }
 
   // Block deletion if this field has sub-fields
-  const { count: childCount } = await supabase
+  const { count: childCount, error: childCountError } = await supabase
     .from("fields")
     .select("id", { count: "exact", head: true })
     .eq("parent_id", id)
+
+  // The Drive folder is deleted permanently below; never proceed on a failed check.
+  if (articleCountError || childCountError) {
+    return NextResponse.json({ error: "Alanın boş olduğu doğrulanamadı, tekrar deneyin" }, { status: 503 })
+  }
 
   if ((childCount ?? 0) > 0) {
     return NextResponse.json(
@@ -162,7 +167,7 @@ export async function DELETE(_req: Request, { params }: Params) {
     new_value: {},
   })
 
-  revalidateTag("fields", "max")
+  revalidateFields()
 
   return NextResponse.json({ ok: true })
 }

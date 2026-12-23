@@ -4,21 +4,10 @@ import { useState } from "react"
 import { Pencil } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Tooltip } from "@/components/ui/tooltip"
-import { EditArticleDialog } from "./EditArticleDialog"
-
-interface ArticleData {
-  id: string
-  title: string
-  authors: string
-  year: number | null
-  abstract: string | null
-  source_url: string | null
-  notes: string | null
-  git_repo_url: string | null
-}
+import { EditArticleDialog, type EditableArticle } from "./EditArticleDialog"
 
 interface Props {
-  article: ArticleData
+  article: EditableArticle
   addedBy: string | null
   currentUserId: string
   isAdmin: boolean
@@ -38,7 +27,7 @@ export function EditArticleButton({ article, addedBy, currentUserId, isAdmin }: 
           Düzenle
         </Button>
       </Tooltip>
-      <EditArticleDialog article={article} open={open} onOpenChange={setOpen} />
+      {open && <EditArticleDialog article={article} open onOpenChange={setOpen} />}
     </>
   )
 }

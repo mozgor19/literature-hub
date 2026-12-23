@@ -1,4 +1,4 @@
-import { Suspense } from "react"
+import { cache, Suspense } from "react"
 import { notFound } from "next/navigation"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
@@ -15,48 +15,53 @@ import { ReadStatusButton } from "@/components/articles/ReadStatusButton"
 import { CitationRefreshButton } from "@/components/articles/CitationRefreshButton"
 import { MoveArticleButton } from "@/components/articles/MoveArticleButton"
 import { EditArticleButton } from "@/components/articles/EditArticleButton"
+import { ArticleChat } from "@/components/ai/ArticleChat"
+import { RecommendArticleButton } from "@/components/articles/RecommendArticleButton"
+import { NotesSection } from "@/components/articles/NotesSection"
+import { ReferencesSection } from "@/components/articles/ReferencesSection"
 import type { ReadStatus } from "@/types/database"
+
+// Shared by the metadata and the page: one query per request.
+const getArticle = cache(async (id: string) => supabase
+  .from("articles")
+  .select(`
+    id, title, authors, year, abstract, source_url, notes, git_repo_url,
+    drive_web_link, drive_folder_path, added_at, added_by, field_id,
+    citation_count, citation_count_source, citation_count_updated_at,
+    field:fields!field_id(id, name, parent_id),
+    article_tags(tags(id, name)),
+    article_organizations(organizations!org_id(id, name)),
+    added_by_user:users!added_by(id, name, email),
+    article_authors(position, author:authors!author_id(id, name, profile_url))
+  `)
+  .eq("id", id)
+  .single())
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const { data } = await supabase.from("articles").select("title").eq("id", id).single()
+  const { data } = await getArticle(id)
   return { title: data ? `${data.title} – Literature Hub` : "Makale – Literature Hub" }
 }
 
 export default async function ArticleDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const [session, { id }] = await Promise.all([auth(), params])
 
-  const { data: article, error } = await supabase
-    .from("articles")
-    .select(`
-      id, title, authors, year, abstract, source_url, notes, git_repo_url,
-      drive_web_link, drive_folder_path, added_at, added_by, field_id,
-      citation_count, citation_count_source, citation_count_updated_at,
-      field:fields!field_id(id, name, parent_id),
-      article_tags(tags(id, name)),
-      article_organizations(organizations!org_id(id, name)),
-      added_by_user:users!added_by(id, name, email),
-      article_authors(position, author:authors!author_id(id, name, profile_url))
-    `)
-    .eq("id", id)
-    .single()
+  const [{ data: article, error }, readStatus, { data: allFields }] = await Promise.all([
+    getArticle(id),
+    // This user's read status (server-side, scoped to the user)
+    session?.user?.id
+      ? supabase.from("article_read_status").select("status")
+          .eq("user_id", session.user.id).eq("article_id", id).maybeSingle()
+      : null,
+    supabase.from("fields").select("id, name, parent_id"),
+  ])
 
   if (error || !article) notFound()
 
   const tags = (article.article_tags ?? []).map((at: { tags: unknown }) => at.tags).filter(Boolean) as Array<{ id: string; name: string }>
   const orgs = (article.article_organizations ?? []).map((ao: { organizations: unknown }) => ao.organizations).filter(Boolean) as Array<{ id: string; name: string }>
 
-  // Fetch this user's read status for the article (server-side, scoped to user)
-  let myReadStatus: ReadStatus = "unread"
-  if (session?.user?.id) {
-    const { data: rs } = await supabase
-      .from("article_read_status")
-      .select("status")
-      .eq("user_id", session.user.id)
-      .eq("article_id", id)
-      .single()
-    myReadStatus = (rs?.status as ReadStatus) ?? "unread"
-  }
+  const myReadStatus = (readStatus?.data?.status as ReadStatus | undefined) ?? "unread"
   const field = article.field as { id: string; name: string; parent_id: string | null } | null
   const addedBy = article.added_by_user as { name: string | null; email: string } | null
   // Structured authors with optional ORCID profile links
@@ -65,7 +70,6 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
     .map(aa => aa.author)
     .filter(Boolean) as Array<{ id: string; name: string; profile_url: string | null }>
 
-  const { data: allFields } = await supabase.from("fields").select("id, name, parent_id")
   const fieldPath = field ? buildFieldPathFlat(field.id, allFields ?? []) : "—"
 
   return (
@@ -198,6 +202,7 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
                 source_url: article.source_url,
                 notes: article.notes,
                 git_repo_url: article.git_repo_url,
+                tags,
               }}
               addedBy={article.added_by}
               currentUserId={session.user.id}
@@ -208,6 +213,7 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
               articleTitle={article.title}
               currentFieldId={article.field_id}
             />
+            <RecommendArticleButton articleId={article.id} />
             </>
           )}
         </div>
@@ -230,6 +236,16 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
           <p className="text-sm leading-relaxed text-foreground whitespace-pre-wrap">{article.notes}</p>
         </section>
       )}
+
+      <ReferencesSection articleId={article.id} />
+
+      <Separator />
+
+      <NotesSection
+        article={{ id: article.id, title: article.title, authors: article.authors, source_url: article.source_url }}
+      />
+
+      <ArticleChat articleId={article.id} />
 
       <Separator />
 

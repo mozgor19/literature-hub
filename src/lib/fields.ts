@@ -26,3 +26,21 @@ export function buildFieldPathFlat(id: string, flat: FlatField[]): string {
   }
   return parts.length > 0 ? parts.join(" / ") : "—"
 }
+
+/** Flatten the field tree into indented labels (for dropdown options). */
+export function flattenFields(fields: FieldWithChildren[], depth = 0): Array<{ id: string; label: string }> {
+  return fields.flatMap((f) => [
+    { id: f.id, label: "  ".repeat(depth) + (depth > 0 ? "↳ " : "") + f.name },
+    ...flattenFields(f.children, depth + 1),
+  ])
+}
+
+/** IDs from the root down to the field itself; empty when it is not in the tree. */
+export function fieldAncestry(id: string, nodes: FieldWithChildren[]): string[] {
+  for (const n of nodes) {
+    if (n.id === id) return [n.id]
+    const below = fieldAncestry(id, n.children)
+    if (below.length > 0) return [n.id, ...below]
+  }
+  return []
+}

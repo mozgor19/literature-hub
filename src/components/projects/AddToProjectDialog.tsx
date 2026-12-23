@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import type { DBProject } from "@/types/database"
+import { fetchJson } from "@/lib/fetch-json"
 
 interface Props {
   articleId: string
@@ -31,7 +32,7 @@ export function AddToProjectDialog({ articleId, articleTitle, open, onOpenChange
 
   const { data: projects = [] } = useQuery<(DBProject & { article_count: number })[]>({
     queryKey: ["projects"],
-    queryFn: () => fetch("/api/projects").then((r) => r.json()),
+    queryFn: () => fetchJson("/api/projects"),
     enabled: open,
   })
 

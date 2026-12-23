@@ -5,7 +5,36 @@ ve [Semantic Versioning](https://semver.org/spec/v2.0.0.html) şemasını kullan
 
 ---
 
-## [Unreleased] — v1.1.0
+## [Unreleased]
+
+### Added
+- **Patentler** (#8, #10): alan → şirket → alt alan → patent ağacı, yol haritası makalesi,
+  PDF yükleme, projelere patent ekleme.
+- **Ağaç görünümlü alan filtresi** (#9); alanlar sayfasında makaleler (#2).
+- **Alan taşıma, etiket düzenleme, PDF sürükle-bırak, tıklanabilir referanslar** (#2).
+- **LaTeX notlar** (#5): canlı önizleme, paylaşım, `.tex` ve Overleaf; yorumlarda Markdown + LaTeX.
+- **Bildirim abonelikleri** (#7), **Claude sohbeti** (#6), **proje çalışma alanı** (#3).
+- **Makale tavsiyesi**: seçilen araştırmacılara bildirim gider (#2).
+- **Claude ile etiket önerisi**: makale ekleme ve düzenleme formlarında (#2).
+- **Proje hedefleri** ve proje düzenleme (#3).
+- **CI ve QA iş akışları**, issue / PR şablonları, birim testleri (#4).
+- `ALLOWED_EMAILS` ile giriş izni listesi.
+
+### Fixed
+- Makale silinince boş sanılan üst alanla birlikte iç içe klasörlerdeki PDF'lerin silinebilmesi.
+- Yenilemede değişen atıf sayısı: kaynak sabitlendi, hata durumunda eski değer korunuyor.
+- Yazar güncellemesi yarıda kalırsa makale artık yazarsız kalmıyor.
+- Alan işlemlerinde yarım kalan Drive / veritabanı değişiklikleri geri alınıyor.
+
+### Changed
+- Drive istemcisi yalnızca gereken modülü yüklüyor; sorgular paralelleştirildi, arama gecikmeli.
+- Google erişim token'ı artık tarayıcıya gönderilmiyor.
+- Güvenlik güncellemeleri: `next` 16.5.3, `next-auth` 5.0.0-beta.32 ve bağımlılıkları.
+
+### Migration
+- `015_stability_indexes_rls.sql`, `016_patents.sql`, `017_notes_subscriptions_ai_workspace.sql`
+
+## v1.1.0
 
 ### Added
 - **Yazar bilimsel kimlik linkleme**: Makale eklerken DOI üzerinden Crossref'ten
