@@ -13,6 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog"
 import { Separator } from "@/components/ui/separator"
 import { SuggestTagsButton } from "@/components/ai/SuggestTagsButton"
+import { AudienceFields, EVERYONE, type Audience } from "@/components/sharing/AudienceFields"
+import { useSpaces } from "@/components/sharing/useMembers"
 import { TagInput } from "./TagInput"
 import { AuthorInput, parseAuthorsText } from "./AuthorInput"
 import { OrgInput } from "./OrgInput"
@@ -102,7 +104,8 @@ interface ManualOverrides {
 
 const VERCEL_SAFE_PDF_LIMIT_MB = 4.5
 
-export function AddArticleForm() {
+/** `spaceId`: the group the form was opened from. */
+export function AddArticleForm({ spaceId }: { spaceId?: string }) {
   const router = useRouter()
   const queryClient = useQueryClient()
   const [submitting, setSubmitting] = useState(false)
@@ -123,6 +126,7 @@ export function AddArticleForm() {
   const [selectedFieldId, setSelectedFieldId] = useState("")
   const [tags, setTags] = useState<SelectedTag[]>([])
   const [file, setFile] = useState<File | null>(null)
+  const [chosenAudience, setChosenAudience] = useState<Audience | null>(null)
   const [extractingMetadata, setExtractingMetadata] = useState(false)
   const [lookingUp, setLookingUp] = useState(false)
   const [extractionSummary, setExtractionSummary] = useState<string | null>(null)
@@ -156,6 +160,13 @@ export function AddArticleForm() {
     queryKey: ["fields"],
     queryFn: () => fetchJson("/api/fields"),
   })
+
+  // From a closed group: only its members. From a public one: everyone, listed in the group.
+  const { data: spaces } = useSpaces()
+  const openedFrom = spaces?.find((s) => s.id === spaceId && s.role)
+  const audience: Audience = chosenAudience ?? (openedFrom
+    ? { visibility: openedFrom.visibility === "public" ? "public" : "restricted", userIds: [], spaceIds: [openedFrom.id] }
+    : EVERYONE)
 
   const flatFields = flattenFields(fields)
   const selectedFieldBreadcrumb = selectedFieldId ? buildFieldPath(selectedFieldId, fields) : ""
@@ -384,6 +395,11 @@ export function AddArticleForm() {
     formData.append("new_orgs", JSON.stringify(newOrgNames))
     if (gitRepoUrl.trim()) formData.append("git_repo_url", gitRepoUrl.trim())
     formData.append("author_details", JSON.stringify(authorDetails))
+    if (audience.visibility === "restricted" || audience.spaceIds.length > 0) {
+      formData.append("visibility", audience.visibility)
+      formData.append("share_user_ids", JSON.stringify(audience.userIds))
+      formData.append("space_ids", JSON.stringify(audience.spaceIds))
+    }
     formData.append("file", selectedFile)
 
     try {
@@ -414,7 +430,8 @@ export function AddArticleForm() {
       await queryClient.invalidateQueries({ queryKey: ["articles"] })
       await queryClient.invalidateQueries({ queryKey: ["tags"] })
       await queryClient.invalidateQueries({ queryKey: ["activity-log"] })
-      router.push("/")
+      await queryClient.invalidateQueries({ queryKey: ["spaces"] })
+      router.push(openedFrom ? `/spaces/${openedFrom.id}` : "/")
     } catch (err) {
       const message =
         err instanceof Error
@@ -635,6 +652,17 @@ export function AddArticleForm() {
         </div>
 
         <Separator />
+
+        {/* Hidden while the database can't store the choice (before migration 019) */}
+        {spaces && (
+          <>
+            <div className="space-y-3">
+              <h3 className="font-medium text-sm">Kimler görebilsin?</h3>
+              <AudienceFields value={audience} onChange={setChosenAudience} />
+            </div>
+            <Separator />
+          </>
+        )}
 
         {/* File upload */}
         <div className="space-y-2">

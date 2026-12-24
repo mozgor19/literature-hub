@@ -1,27 +1,17 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
+import { visibleNames } from "@/lib/access"
+import { route } from "@/lib/api"
 import { escapeLike } from "@/lib/postgrest"
 
-export async function GET(request: Request) {
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-
-  const { searchParams } = new URL(request.url)
-  const q = searchParams.get("q")?.trim()
-
-  let query = supabase.from("tags").select("id, name, article_tags(count)").order("name")
-  if (q) query = query.ilike("name", `%${escapeLike(q)}%`)
-
-  const { data, error } = await query.limit(q ? 50 : 1000)
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-
-  const tags = data as unknown as Array<{ id: string; name: string; article_tags: Array<{ count: number }> }>
-  return NextResponse.json(tags.map(({ article_tags, ...tag }) => ({
-    ...tag,
-    article_count: article_tags[0]?.count ?? 0,
-  })))
-}
+// GET ?q=<search> — tags with their article count.
+export const GET = route(async ({ request, userId }) => {
+  const q = new URL(request.url).searchParams.get("q")?.trim()
+  return NextResponse.json(await visibleNames("tags", userId, {
+    search: q ? `%${escapeLike(q)}%` : undefined, limit: q ? 50 : 1000,
+  }))
+})
 
 export async function POST(request: Request) {
   const session = await auth()

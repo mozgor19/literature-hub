@@ -1,0 +1,6 @@
+# Used when the site has its own domain name: Caddy fetches the HTTPS certificate.
+services:
+  proxy:
+    ports: !override
+      - "80:80"
+      - "443:443"

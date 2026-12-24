@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server"
 import { supabase } from "@/lib/supabase"
-import { ApiError, must, route, text } from "@/lib/api"
-import { isUuid } from "@/lib/ai-history"
+import { ApiError, isUuid, must, route, text } from "@/lib/api"
 import { ilikeAny } from "@/lib/postgrest"
 import { AI_KINDS, type AiKind } from "@/types/database"
 

@@ -20,6 +20,8 @@ declare module "next-auth/jwt" {
     accessToken?: string
     refreshToken?: string
     expiresAt?: number
+    /** What the user allowed at sign-in, separated by spaces. */
+    scope?: string
     dbUserId?: string
     isAdmin?: boolean
     error?: string

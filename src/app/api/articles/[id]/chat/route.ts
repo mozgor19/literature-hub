@@ -1,8 +1,9 @@
 import { supabase } from "@/lib/supabase"
-import { ApiError, jsonBody, must, route } from "@/lib/api"
+import { visibleArticles } from "@/lib/access"
+import { ApiError, isUuid, jsonBody, must, route } from "@/lib/api"
 import { readPaper } from "@/lib/paper-text"
 import { streamText, userAiClient, type AiMessage } from "@/lib/ai"
-import { isUuid, openRecord } from "@/lib/ai-history"
+import { openRecord } from "@/lib/ai-history"
 
 export const maxDuration = 300 // reading a whole paper takes longer than a short question
 
@@ -40,14 +41,15 @@ export const POST = route<{ id: string }>(async ({ request, params: { id }, user
 
   const [client, articleResult, note] = await Promise.all([
     userAiClient(userId),
-    supabase.from("articles")
-      .select("title, authors, year, abstract, notes, source_url, git_repo_url, drive_file_id").eq("id", id).single(),
+    visibleArticles(userId).then((articles) => articles.select("*").eq("id", id).single()),
     supabase.from("article_notes").select("body").eq("article_id", id).eq("user_id", userId).maybeSingle(),
   ])
-  const { drive_file_id, ...article } = must(articleResult)
+  const stored = must(articleResult)
+  const { title, authors, year, abstract, notes, source_url, git_repo_url } = stored
+  const article = { title, authors, year, abstract, notes, source_url, git_repo_url }
 
-  const paper = body.full_text === false ? null : await readPaper(drive_file_id).catch((err) => {
-    console.error(`Reading the PDF failed (Drive ID: ${drive_file_id}):`, err instanceof Error ? err.message : err)
+  const paper = body.full_text === false ? null : await readPaper(stored).catch((err) => {
+    console.error(`Reading the PDF failed (Drive ID: ${stored.drive_file_id}):`, err instanceof Error ? err.message : err)
     return null
   })
   const pdf = client.readsPdf ? paper?.pdf ?? undefined : undefined

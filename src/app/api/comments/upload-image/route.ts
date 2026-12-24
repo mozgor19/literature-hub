@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
@@ -20,9 +21,10 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Dosya çok büyük (maks 5 MB)" }, { status: 400 })
   }
 
+  // The bucket is public, so the name must not be guessable.
   // Derive the extension from the validated type, not from the client's file name.
   const ext = file.type === "image/jpg" ? "jpg" : file.type.split("/")[1]
-  const path = `${session.user.id}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`
+  const path = `${session.user.id}/${randomUUID()}.${ext}`
 
   const buffer = Buffer.from(await file.arrayBuffer())
   const { error } = await supabase.storage

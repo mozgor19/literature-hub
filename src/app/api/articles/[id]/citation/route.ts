@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server"
-import { supabase } from "@/lib/supabase"
+import { visibleArticles } from "@/lib/access"
 import { ApiError, must, route } from "@/lib/api"
 import { isCitationStale, refreshCitation } from "@/lib/citations"
 
 // The same count is returned until it is 30 days old; see lib/citations.ts.
-export const POST = route<{ id: string }>(async ({ params: { id } }) => {
-  const article = must(await supabase
-    .from("articles")
+export const POST = route<{ id: string }>(async ({ params: { id }, userId }) => {
+  const article = must(await (await visibleArticles(userId))
     .select("id, title, year, source_url, citation_count, citation_count_source, citation_count_updated_at")
     .eq("id", id)
     .single())

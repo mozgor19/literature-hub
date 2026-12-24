@@ -41,8 +41,9 @@ async function signSupabaseJwt(userId: string): Promise<string> {
  * so that the app-layer check is still the primary enforcement.
  */
 export async function createUserScopedClient(userId: string) {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://placeholder.supabase.co"
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "placeholder"
+  const { NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY } = process.env // read at run time, see supabase.ts
+  const supabaseUrl = NEXT_PUBLIC_SUPABASE_URL ?? "https://placeholder.supabase.co"
+  const anonKey = NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "placeholder"
 
   if (!process.env.SUPABASE_JWT_SECRET) {
     // Degrade gracefully: use service role (bypasses RLS).

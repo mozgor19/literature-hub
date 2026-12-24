@@ -1,4 +1,5 @@
 import { downloadDriveFile } from "@/lib/drive"
+import { driveOf, type StoredFile } from "@/lib/storage"
 import { parsePdf, WITH_SPACING } from "@/lib/parse-pdf"
 
 /** About 100k tokens: enough for long papers, and a limit on what one question can cost. */
@@ -28,12 +29,13 @@ export function toPaper(raw: string, pages: number, file: Buffer): Paper {
 const recent = new Map<string, Promise<Paper>>()
 const MAX_RECENT = 5
 
-/** The full text of a PDF in Drive. */
-export function readPaper(driveFileId: string): Promise<Paper> {
+/** The full text of an article's PDF. */
+export function readPaper(stored: StoredFile): Promise<Paper> {
+  const driveFileId = stored.drive_file_id
   const known = recent.get(driveFileId)
   if (known) return known
 
-  const paper = downloadDriveFile(driveFileId).then(async (file) => {
+  const paper = driveOf(stored).then((drive) => downloadDriveFile(driveFileId, drive)).then(async (file) => {
     if (!file.subarray(0, 1024).includes("%PDF-")) throw new Error("not a PDF")
     try {
       const { text, numpages } = await parsePdf(file, { ...WITH_SPACING })

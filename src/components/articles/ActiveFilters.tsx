@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import { fetchJson } from "@/lib/fetch-json"
 import { buildFieldPath } from "@/lib/fields"
 import type { FieldWithChildren } from "@/types/database"
+import { useSpaces } from "@/components/sharing/useMembers"
 import { useSelectedNames } from "./PeopleFilter"
 import { clearFilters, setFilters, toggleId, useArticleFilters } from "./useArticleFilters"
 import { useTags } from "./useTags"
@@ -22,6 +23,8 @@ export function ActiveFilters() {
   const { data: tags = [] } = useTags()
   const { data: authors = [] } = useSelectedNames("authors", f.authors)
   const { data: orgs = [] } = useSelectedNames("organizations", f.orgs)
+
+  const { data: spaces = [] } = useSpaces()
 
   const named = (key: "tags" | "authors" | "orgs", ids: string, items: Array<{ id: string; name: string }>) =>
     ids.split(",").filter(Boolean).map((id) => ({
@@ -43,6 +46,12 @@ export function ActiveFilters() {
       : []),
     ...(f.readStatus
       ? [{ key: "read", label: READ_STATUS[f.readStatus] ?? f.readStatus, remove: () => setFilters({ read_status: "" }) }]
+      : []),
+    ...(f.visibility
+      ? [{ key: "visibility", label: f.visibility === "restricted" ? "Gizli" : "Herkese açık", remove: () => setFilters({ visibility: "" }) }]
+      : []),
+    ...(f.space
+      ? [{ key: "space", label: spaces.find((s) => s.id === f.space)?.name ?? "Grup", remove: () => setFilters({ space: "" }) }]
       : []),
   ]
   if (chips.length === 0) return null

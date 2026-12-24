@@ -1,6 +1,6 @@
 import { supabase } from "@/lib/supabase"
 import { ApiError, must, text } from "@/lib/api"
-import { createDriveFolder, deleteFileFromDrive, listDriveFolders } from "@/lib/drive"
+import { driveRoot, createDriveFolder, deleteFileFromDrive, listDriveFolders } from "@/lib/drive"
 import { normalizeTitle } from "@/lib/similarity"
 import { httpUrl } from "@/lib/url"
 
@@ -41,7 +41,7 @@ export async function ensurePatentFolder(companyId: string, domainId: string): P
 
   let domainFolder = domain.drive_folder_id
   if (!domainFolder) {
-    const root = process.env.DRIVE_ROOT_FOLDER_ID!
+    const root = await driveRoot()
     const patentRoot =
       (await listDriveFolders(root)).find((f) => f.name === ROOT_FOLDER_NAME)?.id ??
       await createDriveFolder(ROOT_FOLDER_NAME, root)

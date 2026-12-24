@@ -52,6 +52,8 @@ function notificationText(n: NotificationWithDetails): string {
   if (n.type === "field_action_expired") return `"${fieldName}" alan işleminin onay süresi doldu`
   if (n.type === "patent_moved") return `${name} eklediğiniz bir patenti taşıdı`
   if (n.type === "article_recommended") return `${name} size bir makale önerdi`
+  if (n.type === "article_shared") return `${name} sizinle gizli bir makale paylaştı`
+  if (n.type === "space_added") return `${name} sizi bir gruba ekledi: "${n.space?.name ?? "silinmiş grup"}"`
   return `${name} bir bildirim gönderdi`
 }
 
@@ -107,6 +109,10 @@ export function NotificationBell() {
     }
     if (n.type === "patent_moved") {
       router.push("/patents")
+      return
+    }
+    if (n.type === "space_added") {
+      if (n.space) router.push(`/spaces/${n.space.id}`)
       return
     }
     const article = n.article as { id: string } | null

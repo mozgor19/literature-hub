@@ -24,4 +24,13 @@ describe("company logos", () => {
     vi.stubGlobal("fetch", async () => new Response("slow down", { status: 429 }))
     expect(await findCompanyLogo("TUSAŞ")).toBeNull()
   })
+  it("waits once when Wikidata asks for it", async () => {
+    const answers = [
+      new Response("too many", { status: 429, headers: { "retry-after": "0.01" } }),
+      Response.json({ search: [{ id: "Q1", label: "Acme" }] }),
+      Response.json({ entities: { Q1: { claims: { ...industry, P154: [claim("Acme.svg")] } } } }),
+    ]
+    vi.stubGlobal("fetch", async () => answers.shift())
+    expect(await findCompanyLogo("Acme")).toContain("Acme.svg")
+  })
 })

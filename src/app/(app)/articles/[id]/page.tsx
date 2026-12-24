@@ -1,6 +1,8 @@
 import { Fragment, cache, Suspense } from "react"
-import { notFound } from "next/navigation"
+import { notFound, redirect } from "next/navigation"
 import { auth } from "@/auth"
+import { sharingReady, visibleArticles, visibleProjects } from "@/lib/access"
+import { pdfLinkLabel } from "@/lib/pdf-link"
 import { supabase } from "@/lib/supabase"
 import { SectionCard } from "@/components/ui/section-card"
 import { Badge } from "@/components/ui/badge"
@@ -18,58 +20,80 @@ import { MoveArticleButton } from "@/components/articles/MoveArticleButton"
 import { EditArticleButton } from "@/components/articles/EditArticleButton"
 import { ArticleChat } from "@/components/ai/ArticleChat"
 import { RecommendArticleButton } from "@/components/articles/RecommendArticleButton"
+import { ShareArticleButton } from "@/components/sharing/ShareArticleButton"
 import { NotesSection } from "@/components/articles/NotesSection"
+import { SharedNotesSection } from "@/components/notes/SharedNotesSection"
 import { ReferencesSection } from "@/components/articles/ReferencesSection"
-import type { ReadStatus } from "@/types/database"
+import type { ReadStatus, Visibility } from "@/types/database"
 
-// Shared by the metadata and the page: one query per request.
-const getArticle = cache(async (id: string) => supabase
-  .from("articles")
-  .select(`
+interface ArticleDetail {
+  id: string; title: string; authors: string; year: number | null; abstract: string | null
+  source_url: string | null; notes: string | null; git_repo_url: string | null
+  drive_web_link: string; added_at: string; added_by: string | null; field_id: string
+  citation_count: number | null; citation_count_source: string | null; citation_count_updated_at: string | null
+  /** Missing until migration 019. */
+  visibility?: Visibility
+  field: { id: string; name: string; parent_id: string | null } | null
+  article_tags: Array<{ tags: { id: string; name: string } | null }>
+  article_organizations: Array<{ organizations: { id: string; name: string } | null }>
+  added_by_user: { name: string | null; email: string } | null
+  article_authors: Array<{ position: number; author: { id: string; name: string; profile_url: string | null } | null }>
+}
+
+// Shared by the metadata and the page: one query per request. Null for a hidden article too.
+const getArticle = cache(async (id: string, viewer: string): Promise<ArticleDetail | null> => {
+  const columns: string = `
+    ${await sharingReady() ? "visibility," : ""}
     id, title, authors, year, abstract, source_url, notes, git_repo_url,
-    drive_web_link, drive_folder_path, added_at, added_by, field_id,
+    drive_web_link, added_at, added_by, field_id,
     citation_count, citation_count_source, citation_count_updated_at,
     field:fields!field_id(id, name, parent_id),
     article_tags(tags(id, name)),
     article_organizations(organizations!org_id(id, name)),
     added_by_user:users!added_by(id, name, email),
-    article_authors(position, author:authors!author_id(id, name, profile_url))
-  `)
-  .eq("id", id)
-  .single())
+    article_authors(position, author:authors!author_id(id, name, profile_url))`
+  const { data } = await (await visibleArticles(viewer)).select(columns).eq("id", id).maybeSingle()
+  return data as unknown as ArticleDetail | null
+})
+
+/** The projects that use the article, as far as the viewer may see them. */
+async function projectsUsing(articleId: string, viewer: string): Promise<Array<{ id: string; name: string }>> {
+  const { data, error } = await (await visibleProjects(viewer))
+    .select("*, project_articles!inner(article_id)")
+    .eq("project_articles.article_id", articleId).order("name")
+  if (error) console.error("Projects of an article failed:", error.message)
+  return (data ?? []).map(({ id, name }) => ({ id, name }))
+}
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  const { data } = await getArticle(id)
-  return { title: data ? `${data.title} – Literature Hub` : "Makale – Literature Hub" }
+  const [session, { id }] = await Promise.all([auth(), params])
+  const article = session?.user ? await getArticle(id, session.user.id) : null
+  return { title: article ? `${article.title} – Literature Hub` : "Makale – Literature Hub" }
 }
 
 export default async function ArticleDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const [session, { id }] = await Promise.all([auth(), params])
 
-  const [{ data: article, error }, readStatus, { data: allFields }] = await Promise.all([
-    getArticle(id),
-    // This user's read status (server-side, scoped to the user)
-    session?.user?.id
-      ? supabase.from("article_read_status").select("status")
-          .eq("user_id", session.user.id).eq("article_id", id).maybeSingle()
-      : null,
+  // The layout checks this too, but it renders at the same time as the page.
+  if (!session?.user) redirect("/signin")
+  const viewer = session.user.id
+
+  const [article, readStatus, { data: allFields }, projects] = await Promise.all([
+    getArticle(id, viewer),
+    supabase.from("article_read_status").select("status").eq("user_id", viewer).eq("article_id", id).maybeSingle(),
     supabase.from("fields").select("id, name, parent_id, drive_folder_id"),
+    projectsUsing(id, viewer),
   ])
+  if (!article) notFound()
 
-  if (error || !article) notFound()
-
-  const tags = (article.article_tags ?? []).map((at: { tags: unknown }) => at.tags).filter(Boolean) as Array<{ id: string; name: string }>
-  const orgs = (article.article_organizations ?? []).map((ao: { organizations: unknown }) => ao.organizations).filter(Boolean) as Array<{ id: string; name: string }>
-
-  const myReadStatus = (readStatus?.data?.status as ReadStatus | undefined) ?? "unread"
-  const field = article.field as { id: string; name: string; parent_id: string | null } | null
-  const addedBy = article.added_by_user as { name: string | null; email: string } | null
+  const tags = article.article_tags.flatMap((at) => at.tags ?? [])
+  const orgs = article.article_organizations.flatMap((ao) => ao.organizations ?? [])
+  const myReadStatus = (readStatus.data?.status as ReadStatus | undefined) ?? "unread"
+  const { field, added_by_user: addedBy } = article
   // Structured authors with optional ORCID profile links
-  const structuredAuthors = ((article.article_authors ?? []) as Array<{ position: number; author: { id: string; name: string; profile_url: string | null } | null }>)
+  const structuredAuthors = article.article_authors
     .sort((a, b) => a.position - b.position)
-    .map(aa => aa.author)
-    .filter(Boolean) as Array<{ id: string; name: string; profile_url: string | null }>
+    .flatMap((aa) => aa.author ?? [])
 
   const fieldPath = field ? fieldAncestryFlat(field.id, allFields ?? []) : []
   const driveFolderId = fieldPath.at(-1)?.drive_folder_id
@@ -184,7 +208,7 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
           <Button asChild size="sm">
             <a href={article.drive_web_link} target="_blank" rel="noopener noreferrer">
               <ExternalLink className="h-3.5 w-3.5" />
-              Drive&apos;da Aç
+              {pdfLinkLabel(article.drive_web_link)}
             </a>
           </Button>
           {article.source_url && (
@@ -212,33 +236,30 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
               organizations: orgs,
             }}
           />
-          {session?.user && (
-            <>
-            <ReadStatusButton articleId={article.id} initialStatus={myReadStatus} labelled />
-            <EditArticleButton
-              article={{
-                id: article.id,
-                title: article.title,
-                authors: article.authors,
-                year: article.year,
-                abstract: article.abstract,
-                source_url: article.source_url,
-                notes: article.notes,
-                git_repo_url: article.git_repo_url,
-                tags,
-              }}
-              addedBy={article.added_by}
-              currentUserId={session.user.id}
-              isAdmin={session.user.isAdmin ?? false}
-            />
-            <MoveArticleButton
-              articleId={article.id}
-              articleTitle={article.title}
-              currentFieldId={article.field_id}
-            />
-            <RecommendArticleButton articleId={article.id} />
-            </>
-          )}
+          <ReadStatusButton articleId={article.id} initialStatus={myReadStatus} labelled />
+          <EditArticleButton
+            article={{
+              id: article.id,
+              title: article.title,
+              authors: article.authors,
+              year: article.year,
+              abstract: article.abstract,
+              source_url: article.source_url,
+              notes: article.notes,
+              git_repo_url: article.git_repo_url,
+              tags,
+            }}
+            addedBy={article.added_by}
+            currentUserId={session.user.id}
+            isAdmin={session.user.isAdmin ?? false}
+          />
+          <MoveArticleButton
+            articleId={article.id}
+            articleTitle={article.title}
+            currentFieldId={article.field_id}
+          />
+          <RecommendArticleButton articleId={article.id} />
+          <ShareArticleButton articleId={article.id} visibility={article.visibility} />
         </div>
       </div>
 
@@ -256,9 +277,25 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
 
       <ReferencesSection articleId={article.id} />
 
+      {projects.length > 0 && (
+        <SectionCard icon={FolderOpen} title="Bu makaleyi kullanan projeler" note={projects.length}>
+          <ul className="flex flex-wrap gap-2">
+            {projects.map((project) => (
+              <li key={project.id}>
+                <Link href={`/projects/${project.id}`}>
+                  <Badge variant="outline" className="text-xs hover:bg-accent">{project.name}</Badge>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      )}
+
       <NotesSection
         article={{ id: article.id, title: article.title, authors: article.authors, source_url: article.source_url }}
       />
+
+      {article.visibility && <SharedNotesSection articleId={article.id} />}
 
       <ArticleChat articleId={article.id} />
 
@@ -266,8 +303,8 @@ export default async function ArticleDetailPage({ params }: { params: Promise<{ 
       <Suspense fallback={<div className="text-sm text-muted-foreground">Tartışma yükleniyor…</div>}>
         <CommentSection
           articleId={article.id}
-          currentUserId={session?.user.id ?? null}
-          isCurrentUserAdmin={session?.user.isAdmin ?? false}
+          currentUserId={viewer}
+          isCurrentUserAdmin={session.user.isAdmin ?? false}
         />
       </Suspense>
     </div>

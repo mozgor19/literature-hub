@@ -2,7 +2,8 @@ import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
 import { revalidateFields } from "@/lib/cache"
-import { createDriveFolder } from "@/lib/drive"
+import { ApiError } from "@/lib/api"
+import { driveRoot, createDriveFolder } from "@/lib/drive"
 import { getCachedFields } from "@/lib/fields-cache"
 import type { DBField } from "@/types/database"
 
@@ -31,7 +32,7 @@ async function findOrCreateField(
   if (existing) return existing
 
   // Determine Drive parent folder id
-  let driveParentId = process.env.DRIVE_ROOT_FOLDER_ID!
+  let driveParentId = await driveRoot()
   if (parentId) {
     const { data: parentField } = await supabase
       .from("fields")
@@ -44,7 +45,7 @@ async function findOrCreateField(
       try {
         const newFolderId = await createDriveFolder(
           parentField.name,
-          process.env.DRIVE_ROOT_FOLDER_ID!
+          await driveRoot()
         )
         await supabase.from("fields").update({ drive_folder_id: newFolderId }).eq("id", parentId)
         driveParentId = newFolderId
@@ -93,6 +94,7 @@ export async function POST(request: Request) {
     revalidateFields()
     return NextResponse.json(lastField!, { status: 201 })
   } catch (err) {
+    if (err instanceof ApiError) return NextResponse.json({ error: err.message }, { status: err.status })
     console.error("Field creation failed:", err)
     return NextResponse.json({ error: "Alan oluşturulamadı" }, { status: 500 })
   }

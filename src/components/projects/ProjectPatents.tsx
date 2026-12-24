@@ -81,7 +81,7 @@ export function ProjectPatents({ projectId, patents, canEdit }: { projectId: str
         </ul>
       )}
       {adding && (
-        <AttachDialog kind="patents" projectId={projectId} attachedIds={new Set(patents.map((p) => p.id))} onClose={() => setAdding(false)} />
+        <AttachDialog kind="patents" owner={{ type: "projects", id: projectId }} attachedIds={new Set(patents.map((p) => p.id))} onClose={() => setAdding(false)} />
       )}
     </section>
   )

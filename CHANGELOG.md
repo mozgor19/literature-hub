@@ -8,6 +8,16 @@ ve [Semantic Versioning](https://semver.org/spec/v2.0.0.html) şemasını kullan
 ## [Unreleased]
 
 ### Added
+- **Makale paylaşımı**: her makale "Herkes" veya "Yalnızca seçtiklerim" (kişiler, gruplar) olabilir; eklerken
+  sorulur, sonradan değiştirilebilir. Listeler, arama, PDF, yorumlar ve yapay zekâ aynı kurala uyar.
+- **Gruplar**: kendi çalışma alanınız; davet bağlantısı, roller, grup makaleleri ve projeleri, birlikte yazılan not.
+- **Ortak notlar**: makalede herkesle veya yalnızca grupla birlikte yazılır; iki kişi aynı anda yazarsa hiçbiri kaybolmaz.
+- **Kendi Drive'ım**: gizli PDF'ler isteyen kişinin veya grubun kendi Google Drive'ında durur.
+- Makale sayfasında o makaleyi kullanan projeler, proje sayfasında benzer projeler.
+- **Dışa aktarma**: grup veya proje tek ZIP (PDF'ler, kaynakça, notlar); isteğe bağlı NotebookLM aktarımı.
+- **Kendi kopyanı kur**: `kur.sh` / `kur.bat`, Docker, tek parça `supabase/setup.sql` ve [rehber](docs/kurulum.md).
+- **Kurulum durumu** sayfası (yönetici): eksikleri söyler, ortak Drive'ı tek düğmeyle bağlar.
+- Siteye ulaşılamayınca kendiliğinden yeniden deneyen açıklama sayfası.
 - **Patentler** (#8, #10): alan → şirket → alt alan → patent ağacı, yol haritası makalesi,
   PDF yükleme, projelere patent ekleme.
 - **Ağaç görünümlü alan filtresi** (#9); alanlar sayfasında makaleler (#2).
@@ -41,6 +51,9 @@ ve [Semantic Versioning](https://semver.org/spec/v2.0.0.html) şemasını kullan
 - Supabase'in ücretsiz projeyi durdurmaması için günde iki kez çalışan görev (`/api/keep-alive`).
 
 ### Fixed
+- Başkasının gönderdiği bağlantı, giriş yaptıktan sonra ana sayfa yerine doğrudan açılıyor.
+- Klasörü olmayan alt alanlarda Drive klasörü ana alanın altına açılıyor.
+- Telefonda üst çubuk ekrandan taşmıyor.
 - Referans listesi yayıncının listesinden (Crossref), ön baskılarda arXiv sayfasından geliyor: eksiksiz ve makaledeki sırayla.
 - İpucu kutuları kart, tablo veya ekran kenarında kesilmiyor.
 - **Referans listesi** OpenAlex'in ortak kotası dolduğunda da geliyor (kayıtlar tek tek, ücretsiz sorgulanıyor).

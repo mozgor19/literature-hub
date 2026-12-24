@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
 import { useSession } from "next-auth/react"
 import { useQueryClient } from "@tanstack/react-query"
-import { ExternalLink, Copy, FolderPlus, Check, Trash2, AlertTriangle, Loader2, MessageSquare, GitBranch, ChevronUp, ChevronDown, ChevronsUpDown } from "lucide-react"
+import { ExternalLink, Copy, FolderPlus, Check, Trash2, AlertTriangle, Loader2, MessageSquare, GitBranch, ChevronUp, ChevronDown, ChevronsUpDown, Lock } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -20,6 +20,7 @@ import { AddToProjectDialog } from "@/components/projects/AddToProjectDialog"
 import { clearFilters } from "@/components/articles/useArticleFilters"
 import { ReadStatusButton } from "@/components/articles/ReadStatusButton"
 import { formatYear, truncate } from "@/lib/utils"
+import { absoluteLink, pdfLinkLabel } from "@/lib/pdf-link"
 import { Tooltip } from "@/components/ui/tooltip"
 import type { ArticleWithRelations, DBTag, FieldWithChildren } from "@/types/database"
 import { buildFieldPath } from "@/lib/fields"
@@ -38,21 +39,32 @@ interface Props {
   filtered?: boolean
   /** Makes tags clickable. */
   onTagClick?: (tagId: string) => void
+  /** An extra button for each article. */
+  rowAction?: (article: ArticleWithRelations) => React.ReactNode
 }
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
-    await navigator.clipboard.writeText(text)
+    await navigator.clipboard.writeText(absoluteLink(text))
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
   return (
-    <Tooltip content={copied ? "Kopyalandı!" : "Drive bağlantısını kopyala"}>
+    <Tooltip content={copied ? "Kopyalandı!" : "PDF bağlantısını kopyala"}>
       <Button variant="ghost" size="icon" className="h-7 w-7" onClick={copy}>
         {copied ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
       </Button>
     </Tooltip>
+  )
+}
+
+function PrivateMark({ article }: { article: ArticleWithRelations }) {
+  if (article.visibility !== "restricted") return null
+  return (
+    <span title="Gizli: yalnızca seçilen kişiler ve gruplar görür">
+      <Lock className="mr-1 inline h-3 w-3 text-amber-600" aria-label="Gizli" />
+    </span>
   )
 }
 
@@ -90,7 +102,7 @@ function SortIcon({ col, sort }: { col: string; sort: string }) {
   return <ChevronsUpDown className="h-3 w-3 ml-0.5 inline opacity-40" />
 }
 
-export function ArticleTable({ articles, isLoading, total, page, limit, onPageChange, sort, onSortChange, filtered, onTagClick }: Props) {
+export function ArticleTable({ articles, isLoading, total, page, limit, onPageChange, sort, onSortChange, filtered, onTagClick, rowAction }: Props) {
   const { data: allFields = [] } = useQuery<FieldWithChildren[]>({
     queryKey: ["fields"],
     queryFn: () => fetchJson("/api/fields"),
@@ -187,6 +199,7 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
             <div key={article.id} className="rounded-lg border bg-card p-3 space-y-2">
               <div className="flex items-start justify-between gap-2">
                 <Link href={`/articles/${article.id}`} className="font-medium text-sm leading-snug hover:underline flex-1">
+                  <PrivateMark article={article} />
                   {article.title}
                 </Link>
                 <span className="text-xs text-muted-foreground shrink-0">{formatYear(article.year)}</span>
@@ -227,13 +240,14 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
                       </Button>
                     </Tooltip>
                   )}
-                  <Tooltip content="Drive'da aç">
+                  <Tooltip content={pdfLinkLabel(article.drive_web_link)}>
                     <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
                       <a href={article.drive_web_link} target="_blank" rel="noopener noreferrer">
                         <ExternalLink className="h-3.5 w-3.5" />
                       </a>
                     </Button>
                   </Tooltip>
+                  {rowAction?.(article)}
                   {canDeleteArticle && (
                     <Tooltip content="Makaleyi sil">
                       <Button variant="ghost" size="icon"
@@ -281,6 +295,7 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
                   <TableCell>
                     <div className="space-y-0.5">
                       <Link href={`/articles/${article.id}`} className="font-medium text-sm leading-snug hover:underline">
+                        <PrivateMark article={article} />
                         {article.title}
                       </Link>
                       <p className="text-xs text-muted-foreground">{truncate(article.authors, 60)}</p>
@@ -329,13 +344,14 @@ export function ArticleTable({ articles, isLoading, total, page, limit, onPageCh
                         </Tooltip>
                       )}
                       <CopyButton text={article.drive_web_link} />
-                      <Tooltip content="Drive'da aç">
+                      <Tooltip content={pdfLinkLabel(article.drive_web_link)}>
                         <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
                           <a href={article.drive_web_link} target="_blank" rel="noopener noreferrer">
                             <ExternalLink className="h-3.5 w-3.5" />
                           </a>
                         </Button>
                       </Tooltip>
+                      {rowAction?.(article)}
                       {canDeleteArticle && (
                         <Tooltip content="Makaleyi sil">
                           <Button variant="ghost" size="icon"

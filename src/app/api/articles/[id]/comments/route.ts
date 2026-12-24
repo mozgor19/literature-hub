@@ -1,6 +1,7 @@
 import { NextResponse, after } from "next/server"
-import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
+import { articleAudience, requireArticle } from "@/lib/access"
+import { ApiError, jsonBody, route, text } from "@/lib/api"
 
 async function createNotifications({
   commentId,
@@ -55,18 +56,17 @@ async function createNotifications({
     }
   }
 
-  if (inserts.length > 0) {
+  // The author of an older comment may have lost access to the article since.
+  const audience = inserts.length > 0 ? await articleAudience(articleId) : null
+  if (audience && inserts.every((n) => audience.has(n.user_id))) {
     await supabase.from("notifications").insert(inserts)
   }
 }
 
-type Params = { params: Promise<{ id: string }> }
+type Params = { id: string }
 
-export async function GET(_req: Request, { params }: Params) {
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-
-  const { id: article_id } = await params
+export const GET = route<Params>(async ({ params: { id: article_id }, userId }) => {
+  await requireArticle(userId, article_id)
 
   const { data, error } = await supabase
     .from("comments")
@@ -101,18 +101,14 @@ export async function GET(_req: Request, { params }: Params) {
     .map((c) => ({ ...c, body: c.is_deleted ? null : c.body }))
 
   return NextResponse.json(comments)
-}
+})
 
-export async function POST(req: Request, { params }: Params) {
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-
-  const { id: article_id } = await params
-  const { body, parent_id } = await req.json() as { body?: string; parent_id?: string | null }
-
-  const trimmed = body?.trim()
-  if (!trimmed) return NextResponse.json({ error: "Yorum boş olamaz" }, { status: 400 })
-  if (trimmed.length > 8000) return NextResponse.json({ error: "Yorum çok uzun (maks 8000 karakter)" }, { status: 400 })
+export const POST = route<Params>(async ({ request, params: { id: article_id }, userId }) => {
+  const input = await jsonBody(request)
+  const trimmed = text(input.body, 8000)
+  if (!trimmed) throw new ApiError(400, "Yorum boş olamaz")
+  const parent_id = text(input.parent_id)
+  await requireArticle(userId, article_id)
 
   // If replying, verify the parent belongs to the same article and is top-level
   if (parent_id) {
@@ -122,13 +118,13 @@ export async function POST(req: Request, { params }: Params) {
       .eq("id", parent_id)
       .single()
     if (!parent || parent.article_id !== article_id) {
-      return NextResponse.json({ error: "Geçersiz üst yorum" }, { status: 400 })
+      throw new ApiError(400, "Geçersiz üst yorum")
     }
   }
 
   const { data, error } = await supabase
     .from("comments")
-    .insert({ article_id, user_id: session.user.id, parent_id: parent_id ?? null, body: trimmed })
+    .insert({ article_id, user_id: userId, parent_id, body: trimmed })
     .select(`id, article_id, user_id, parent_id, body, created_at, updated_at, is_edited, is_deleted,
       user:users!user_id(id, name, email, image)`)
     .single()
@@ -139,9 +135,9 @@ export async function POST(req: Request, { params }: Params) {
   after(() => createNotifications({
     commentId: data.id,
     articleId: article_id,
-    actorId: session.user.id,
-    parentId: parent_id ?? null,
+    actorId: userId,
+    parentId: parent_id,
   }))
 
   return NextResponse.json(data, { status: 201 })
-}
+})

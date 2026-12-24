@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { supabase } from "@/lib/supabase"
+import { requireArticle } from "@/lib/access"
 import { ApiError, jsonBody, must, route } from "@/lib/api"
 
 type Params = { id: string }
@@ -7,6 +8,7 @@ const MAX_NOTE = 50_000
 
 // GET — the caller's own note plus notes other users chose to share.
 export const GET = route<Params>(async ({ params: { id }, userId }) => {
+  await requireArticle(userId, id)
   const [mine, shared] = await Promise.all([
     supabase.from("article_notes").select("body, is_public, updated_at")
       .eq("article_id", id).eq("user_id", userId).maybeSingle(),
@@ -28,6 +30,7 @@ export const GET = route<Params>(async ({ params: { id }, userId }) => {
 
 // PUT { body, is_public } — create or update the caller's own note.
 export const PUT = route<Params>(async ({ request, params: { id }, userId }) => {
+  await requireArticle(userId, id)
   const input = await jsonBody(request)
   const body = typeof input.body === "string" ? input.body : ""
   if (body.length > MAX_NOTE) throw new ApiError(400, "Not çok uzun (en fazla 50.000 karakter)")

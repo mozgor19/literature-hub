@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { FormDialog } from "@/components/ui/form-dialog"
 import { fetchJson, sendJson } from "@/lib/fetch-json"
 import { DomainMenu } from "./DomainMenu"
-import { EmptyState, PatentShell } from "./PatentShell"
+import { EmptyState, PageShell } from "@/components/ui/page-shell"
 
 interface DomainDetail {
   id: string; name: string; slug: string; description: string | null; created_by: string | null
@@ -40,7 +40,7 @@ export function PatentCompanies({ domainSlug }: { domainSlug: string }) {
   })
 
   return (
-    <PatentShell
+    <PageShell
       title={domain?.name ?? "Patentler"} subtitle={domain?.description}
       back={{ href: "/patents", label: "Patent Alanları" }}
       isLoading={isLoading} error={error}
@@ -86,6 +86,6 @@ export function PatentCompanies({ domainSlug }: { domainSlug: string }) {
           }}
         />
       )}
-    </PatentShell>
+    </PageShell>
   )
 }

@@ -7,6 +7,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { BookText, Mail, UserCircle2 } from "lucide-react"
 import { ArticleTable } from "@/components/articles/ArticleTable"
 import { AiKeyCard } from "@/components/profile/AiKeyCard"
+import { DriveCard } from "@/components/profile/DriveCard"
 import { SubscriptionsCard } from "@/components/profile/SubscriptionsCard"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -88,6 +89,7 @@ export function ProfilePage() {
       <div className="grid gap-4 md:grid-cols-2">
         <SubscriptionsCard />
         <AiKeyCard />
+        <DriveCard />
       </div>
 
       <div>

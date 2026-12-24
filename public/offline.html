@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bağlantı kurulamadı · Literature Hub</title>
+<style>
+  :root { color-scheme: light dark }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 16px/1.6 system-ui, sans-serif; background: #fff; color: #171717 }
+  main { max-width: 26rem; padding: 1.5rem }
+  h1 { font-size: 1.25rem; margin: 0 0 .5rem }
+  ul { padding-left: 1.2rem }
+  p, li { color: #525252 }
+  button { font: inherit; font-weight: 500; padding: .5rem 1rem; border: 0; border-radius: .5rem; background: #171717; color: #fff; cursor: pointer }
+  @media (prefers-color-scheme: dark) { body { background: #0a0a0a; color: #fafafa } p, li { color: #a3a3a3 } button { background: #fafafa; color: #171717 } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bağlantı kurulamadı</h1>
+  <p id="why">Siteye şu an ulaşılamıyor. Birkaç saniyede bir kendiliğinden yeniden deneniyor.</p>
+  <ul id="hints">
+    <li>Mobil veri kullanıyorsanız Wi-Fi'a geçin, Wi-Fi'daysanız mobil veriyi deneyin.</li>
+    <li>Uçak modunu açıp kapatmak çoğu zaman yeni bir bağlantı kurar.</li>
+    <li>Bazı operatörler bu adresi zaman zaman engelliyor. VPN ile açılıyorsa sorun sitede değildir.</li>
+  </ul>
+  <button type="button">Şimdi dene</button>
+</main>
+<script>
+  let wait = 3000
+  const check = async () => {
+    try {
+      // Not a page load, so it goes straight to the network.
+      const { ok } = await fetch("/offline.html", { cache: "no-store" })
+      if (ok) return location.reload()
+    } catch {}
+    wait = Math.min(wait * 1.5, 30000)
+    setTimeout(check, wait)
+  }
+  const offline = () => {
+    if (!navigator.onLine) document.getElementById("why").textContent = "İnternet bağlantınız yok. Bağlanınca sayfa kendiliğinden açılır."
+  }
+  document.querySelector("button").addEventListener("click", () => location.reload())
+  addEventListener("online", () => location.reload())
+  offline()
+  setTimeout(check, wait)
+</script>
+</body>
+</html>

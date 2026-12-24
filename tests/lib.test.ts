@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { providerError, sseData } from "@/lib/ai-compatible"
-import { decryptKey, encryptKey, keyStatus, parseKeys } from "@/lib/ai-keys"
+import { keyStatus, parseKeys } from "@/lib/ai-keys"
+import { decryptKey, encryptKey } from "@/lib/secret-box"
 import { fieldAncestry, fieldAncestryFlat, flattenFields } from "@/lib/fields"
 import { keywordTags } from "@/lib/openalex"
 import { toPaper } from "@/lib/paper-text"

@@ -19,9 +19,6 @@ export interface AiQuery {
   access?: string
 }
 
-const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
-export const isUuid = (value: unknown): value is string => typeof value === "string" && UUID.test(value)
-
 async function insert(query: AiQuery, answer: string, status: AiStatus): Promise<string | null> {
   const { data, error } = await supabase.from("ai_queries").insert({
     user_id: query.userId, kind: query.kind, chat_id: query.chatId ?? randomUUID(),

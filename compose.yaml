@@ -1,0 +1,82 @@
+# The whole application on one computer: database, its API and the site.
+# Start it with kur.sh (Linux, macOS) or kur.bat (Windows), which also writes .env.
+# Guide: docs/kurulum.md
+name: literature-hub
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Once kur.sh ya da kur.bat calistirin}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
+      interval: 3s
+      retries: 40
+
+  # Applies the migrations that are new since the last start, then exits.
+  migrate:
+    image: postgres:17-alpine
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./docker:/docker:ro
+      - ./supabase/migrations:/migrations:ro
+    entrypoint: ["sh", "/docker/migrate.sh"]
+
+  rest:
+    image: postgrest/postgrest:v14.18
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${DB_PASSWORD}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${SUPABASE_JWT_SECRET}
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on: [proxy]
+    env_file: .env
+    environment:
+      NEXT_PUBLIC_SUPABASE_URL: http://proxy:8000
+
+  # Gives the database API the address the app expects, and serves the site.
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [rest]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:3000}
+    ports:
+      - "${PUBLISH:-127.0.0.1:3000:3000}"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+
+  # Daily copies in ./yedekler; the newest 14 are kept.
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    environment:
+      PGHOST: db
+      PGUSER: postgres
+      PGPASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./docker:/docker:ro
+      - ./yedekler:/yedekler
+    entrypoint: ["sh", "/docker/backup.sh"]
+
+volumes:
+  db:
+  caddy:

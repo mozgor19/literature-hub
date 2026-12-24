@@ -1,0 +1,15 @@
+{$SITE_ADDRESS} {
+	encode
+	reverse_proxy app:3000
+}
+
+# Only inside the Docker network: the paths of a Supabase project.
+:8000 {
+	handle_path /rest/v1/* {
+		reverse_proxy rest:3000
+	}
+	handle {
+		header Content-Type application/json
+		respond `{"message":"Yorumlara resim ekleme bu kurulumda desteklenmiyor"}` 501
+	}
+}

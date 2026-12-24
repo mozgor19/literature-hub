@@ -34,13 +34,19 @@ const KINDS = {
 
 interface Props {
   kind: keyof typeof KINDS
-  projectId: string
+  /** What the items are attached to: a project or a group. */
+  owner: { type: "projects" | "spaces"; id: string }
   attachedIds: Set<string>
   onClose: () => void
 }
 
-/** Search the whole library and attach items to the project with one click. */
-export function AttachDialog({ kind, projectId, attachedIds, onClose }: Props) {
+const OWNERS = {
+  projects: { to: "projeye", key: "project" },
+  spaces: { to: "gruba", key: "space" },
+}
+
+/** Search the whole library and attach items to a project or group with one click. */
+export function AttachDialog({ kind, owner, attachedIds, onClose }: Props) {
   const config = KINDS[kind]
   const queryClient = useQueryClient()
   const [q, setQ] = useState("")
@@ -55,8 +61,8 @@ export function AttachDialog({ kind, projectId, attachedIds, onClose }: Props) {
   const attach = async (id: string) => {
     setAdding(id)
     try {
-      await sendJson(`/api/projects/${projectId}/${kind}`, "POST", { [config.idField]: id })
-      await Promise.all([["project", projectId], ["projects"]].map((queryKey) => queryClient.invalidateQueries({ queryKey })))
+      await sendJson(`/api/${owner.type}/${owner.id}/${kind}`, "POST", { [config.idField]: id })
+      await Promise.all([[OWNERS[owner.type].key, owner.id], [owner.type]].map((queryKey) => queryClient.invalidateQueries({ queryKey })))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Eklenemedi")
     } finally {
@@ -69,7 +75,7 @@ export function AttachDialog({ kind, projectId, attachedIds, onClose }: Props) {
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{config.title}</DialogTitle>
-          <DialogDescription>Havuzda arayın, tek tıkla projeye bağlayın.</DialogDescription>
+          <DialogDescription>Havuzda arayın, tek tıkla {OWNERS[owner.type].to} bağlayın.</DialogDescription>
         </DialogHeader>
         <DebouncedInput autoFocus value={q} onCommit={(v) => setQ(v.trim())} placeholder={config.placeholder} aria-label={config.placeholder} />
         <ul className="max-h-80 overflow-y-auto rounded-md border divide-y">

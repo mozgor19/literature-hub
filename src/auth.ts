@@ -2,6 +2,7 @@ import NextAuth from "next-auth"
 import Google from "next-auth/providers/google"
 import { supabase } from "@/lib/supabase"
 import { isAdmin } from "@/lib/permissions"
+import { renewDriveToken } from "@/lib/drive-token"
 
 async function refreshGoogleAccessToken(token: {
   accessToken?: string
@@ -87,6 +88,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token.accessToken = account.access_token
         token.refreshToken = account.refresh_token
         token.expiresAt = account.expires_at
+        token.scope = account.scope
 
         const adminEmails = new Set(
           (process.env.ADMIN_EMAILS ?? "")
@@ -119,6 +121,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (adminErr) {
           console.warn("is_admin sync skipped (run migration 002 in Supabase):", adminErr.message)
         }
+
+        // Without the Drive box ticked the new token could not reach the files.
+        if (account.refresh_token && account.scope?.includes("/auth/drive.file")) await renewDriveToken(dbUser.id, account.refresh_token)
 
         token.dbUserId = dbUser.id
         token.isAdmin = isAdminUser

@@ -49,7 +49,7 @@ export function must<T>(result: { data: T; error: DbError | null }): NonNullable
     if (error.code === "23505") throw new ApiError(409, "Bu kayıt zaten mevcut")
     if (error.code === "23503") throw new ApiError(409, "Bağlı kayıtlar nedeniyle işlem yapılamadı")
     if (error.code === "22P02") throw new ApiError(400, "Geçersiz kimlik veya değer")
-    if (["42P01", "PGRST205", "PGRST204"].includes(error.code ?? "")) {
+    if (["42P01", "42703", "PGRST202", "PGRST204", "PGRST205"].includes(error.code ?? "")) {
       throw new ApiError(503, "Bu özellik için veritabanı migration'ı henüz uygulanmamış")
     }
     throw new Error(error.message)
@@ -63,6 +63,16 @@ export async function jsonBody(request: Request): Promise<Record<string, unknown
   const body = await request.json().catch(() => null)
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new ApiError(400, "Geçersiz istek")
   return body as Record<string, unknown>
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const isUuid = (value: unknown): value is string => typeof value === "string" && UUID.test(value)
+
+/** A list of ids without repeats; missing counts as empty. */
+export function idList(value: unknown, max = 100): string[] {
+  if (value === undefined || value === null) return []
+  if (!Array.isArray(value) || !value.every(isUuid) || value.length > max) throw new ApiError(400, "Geçersiz kimlik listesi")
+  return [...new Set(value)]
 }
 
 /** Trimmed string or null, with a length limit. */

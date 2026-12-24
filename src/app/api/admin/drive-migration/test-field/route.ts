@@ -2,7 +2,9 @@ import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
 import { isAdmin } from "@/lib/permissions"
-import { createDriveFolder, moveDriveFile } from "@/lib/drive"
+import { driveRoot, createDriveFolder, moveDriveFile } from "@/lib/drive"
+import { visibleArticles } from "@/lib/access"
+import { isInFieldFolder } from "@/lib/storage"
 
 /**
  * GET  /api/admin/drive-migration/test-field
@@ -52,8 +54,8 @@ export async function GET() {
         .from("users").select("email, name").eq("id", f.created_by!).single()
       const { count: articleCount } = await supabase
         .from("articles").select("id", { count: "exact", head: true }).eq("field_id", f.id)
-      const { data: articles } = await supabase
-        .from("articles").select("id, title, drive_file_id").eq("field_id", f.id)
+      const { data: articles } = await (await visibleArticles(adminUser.id))
+        .select("id, title, drive_file_id").eq("field_id", f.id)
 
       let parentField: { name: string; drive_folder_id: string | null } | null = null
       if (f.parent_id) {
@@ -68,7 +70,7 @@ export async function GET() {
         current_drive_folder_id: f.drive_folder_id,
         created_by_email: creator?.email,
         parent_field_name: parentField?.name ?? "(root)",
-        parent_drive_folder_id: parentField?.drive_folder_id ?? process.env.DRIVE_ROOT_FOLDER_ID,
+        parent_drive_folder_id: parentField?.drive_folder_id ?? await driveRoot(),
         article_count: articleCount ?? 0,
         articles: (articles ?? []).map((a) => ({ id: a.id, title: a.title, drive_file_id: a.drive_file_id })),
         migration_plan: [
@@ -115,15 +117,15 @@ export async function POST(request: Request) {
 
   for (const field of nonAdminFields) {
     // Determine parent Drive folder ID
-    let parentDriveFolderId: string = process.env.DRIVE_ROOT_FOLDER_ID!
+    let parentDriveFolderId: string = await driveRoot()
     if (field.parent_id) {
       const { data: pf } = await supabase
         .from("fields").select("drive_folder_id").eq("id", field.parent_id).single()
       if (pf?.drive_folder_id) parentDriveFolderId = pf.drive_folder_id
     }
 
-    const { data: articles } = await supabase
-      .from("articles").select("id, title, drive_file_id").eq("field_id", field.id)
+    const { data: inField } = await supabase.from("articles").select("*").eq("field_id", field.id)
+    const articles = inField?.filter(isInFieldFolder) // private files are kept elsewhere
 
     const fieldResult: Record<string, unknown> = {
       field_id: field.id,

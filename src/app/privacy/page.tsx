@@ -15,7 +15,7 @@ export default function PrivacyPage() {
             <p className="text-sm font-medium text-primary">Literature Hub</p>
             <h1 className="text-3xl font-semibold tracking-tight">Gizlilik Politikasi</h1>
             <p className="text-sm text-muted-foreground">
-              Son guncelleme: 24 Aralik 2026
+              Son guncelleme: 25 Aralik 2026
             </p>
           </div>
 
@@ -43,7 +43,19 @@ export default function PrivacyPage() {
               <p>
                 Yuklenen PDF dosyalari Google Drive uzerinde saklanir. Makale basligi,
                 yazarlar, yil, etiketler ve proje iliskileri gibi metadata bilgileri Supabase
-                altyapisinda tutulur.
+                altyapisinda tutulur. Kendi Google Drive hesabinizi baglarsaniz gizli
+                makalelerinizin PDF dosyalari orada durur; uygulama yalnizca kendi olusturdugu
+                dosyalara erisebilir. Baglantiyi profil sayfanizdan kesebilirsiniz.
+              </p>
+            </section>
+
+            <section className="space-y-2">
+              <h2 className="text-lg font-semibold text-slate-900">Kimler gorebilir</h2>
+              <p>
+                Bir makaleyi eklerken herkese acik veya yalnizca sectiginiz kisi ve gruplara acik
+                yapabilirsiniz. Gizli makaleler uygulamada yoneticilere de gosterilmez; ancak
+                veritabanini ve sunucuyu isleten kisi teknik olarak bu kayitlara erisebilir. Ortak
+                notlari, notu goren herkes duzenleyebilir.
               </p>
             </section>
 
@@ -57,7 +69,9 @@ export default function PrivacyPage() {
                 ozellikleri kullanmadikca bu servislere veri gonderilmez. Sorulariniz ve gelen
                 yanitlar, yeniden okuyabilmeniz icin hesabinizda saklanir; arayuzde yalnizca
                 siz gorursunuz ve istediginiz zaman silebilirsiniz. Proje sohbetindeki
-                sorular ve yanitlar ise proje ekibine aciktir.
+                sorular ve yanitlar ise projeyi gorenlere aciktir. NotebookLM&apos;e aktarma
+                dugmesine bastiginizda, secilen makalelerin PDF dosyalari ve gorebildiginiz notlar
+                kendi Google hesabinizdaki deftere gonderilir.
               </p>
             </section>
 

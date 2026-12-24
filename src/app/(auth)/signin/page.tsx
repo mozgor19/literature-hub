@@ -2,10 +2,12 @@ import { auth, signIn } from "@/auth"
 import { redirect } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { BookOpen } from "lucide-react"
+import { safeCallback } from "@/lib/callback-url"
 
-export default async function SignInPage() {
-  const session = await auth()
-  if (session) redirect("/")
+export default async function SignInPage({ searchParams }: { searchParams: Promise<{ callbackUrl?: string | string[] }> }) {
+  const [session, { callbackUrl }] = await Promise.all([auth(), searchParams])
+  const redirectTo = safeCallback(callbackUrl)
+  if (session) redirect(redirectTo)
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100">
@@ -24,7 +26,7 @@ export default async function SignInPage() {
         <form
           action={async () => {
             "use server"
-            await signIn("google", { redirectTo: "/" })
+            await signIn("google", { redirectTo })
           }}
         >
           <Button type="submit" className="w-full gap-3" size="lg">

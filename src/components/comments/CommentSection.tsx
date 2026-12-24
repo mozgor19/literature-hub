@@ -445,7 +445,7 @@ export function CommentSection({
 
   return (
     <SectionCard
-      icon={MessageSquare} title="Tartışma" note={visibleCount > 0 ? `${visibleCount} yorum` : "tüm ekip görür"}
+      icon={MessageSquare} title="Tartışma" note={visibleCount > 0 ? `${visibleCount} yorum` : "makaleyi gören herkes okur"}
       action={threaded.length > 1 && (
         <Button
           variant="ghost" size="sm"

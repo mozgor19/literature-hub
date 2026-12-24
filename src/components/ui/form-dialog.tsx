@@ -34,10 +34,12 @@ interface Props {
   /** Throw to keep the dialog open and show the error. */
   onSubmit: (values: Record<string, string>, file: File | null) => Promise<void>
   onClose: () => void
+  /** Shown beside the buttons. */
+  extra?: React.ReactNode
 }
 
 /** A dialog with a simple form. Mount it only while it is open. */
-export function FormDialog({ title, description, fields, submitLabel = "Kaydet", onSubmit, onClose }: Props) {
+export function FormDialog({ title, description, fields, submitLabel = "Kaydet", onSubmit, onClose, extra }: Props) {
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(fields.filter((f) => f.type !== "pdf").map((f) => [f.name, f.initial ?? ""]))
   )
@@ -104,6 +106,7 @@ export function FormDialog({ title, description, fields, submitLabel = "Kaydet",
             </div>
           ))}
           <DialogFooter>
+            {extra}
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>İptal</Button>
             <Button type="submit" disabled={saving}>
               {saving && <Loader2 className="h-4 w-4 animate-spin" />}

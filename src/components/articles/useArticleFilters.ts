@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation"
 import { parseFilters } from "@/lib/article-query"
 
 export type FilterKey =
-  | "q" | "field_id" | "tags" | "authors" | "orgs" | "year_min" | "year_max" | "read_status" | "sort" | "page"
+  | "q" | "field_id" | "tags" | "authors" | "orgs" | "year_min" | "year_max" | "read_status" | "visibility" | "space" | "sort" | "page"
 
 /**
  * Write list filters to the URL without a server navigation: the page itself
@@ -24,7 +24,7 @@ export function setFilters(changes: Partial<Record<FilterKey, string>>): void {
 }
 
 export function clearFilters(): void {
-  setFilters({ q: "", field_id: "", tags: "", authors: "", orgs: "", year_min: "", year_max: "", read_status: "" })
+  setFilters({ q: "", field_id: "", tags: "", authors: "", orgs: "", year_min: "", year_max: "", read_status: "", visibility: "", space: "" })
 }
 
 /** Add an ID to a comma-separated filter, or remove it when it is already there. */

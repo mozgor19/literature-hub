@@ -48,6 +48,12 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 | `article_notes` | Kişisel not | `is_public`, PK (user, article) |
 | `subscriptions` | Bildirim aboneliği | `field_id` / `tag_id` / `author_id` (tam biri) |
 | `user_ai_keys` | Şifreli yapay zekâ anahtarları | `encrypted_key` (AES-256-GCM): `{active, keys}` JSON'u; eski kayıtlar düz Claude anahtarı |
+| `ai_queries`, `article_references` | Yapay zekâ geçmişi, saklanan referans listeleri | `chat_id`, `status` |
+| `spaces`, `space_members`, `space_articles` | Çalışma grupları | `role`, `invite_token`, `drive_user_id` |
+| `article_shares` | Gizli makaleyi gören kişiler | `articles.visibility` = `public` / `restricted` |
+| `shared_notes` | Birlikte yazılan notlar | `version` (çakışma denetimi), `space_id`, `article_id` |
+| `drive_connections` | Üyelerin kendi Drive'ı | `encrypted_token`, `folder_id` |
+| `app_settings` | Sunucu ayarları | gizli makale klasörü, ortak Drive hesabı (şifreli) |
 | `project_messages`, `project_reading_items` | Proje sohbeti, okuma listesi | `is_ai`, `is_done` |
 
 ### Migration Listesi
@@ -71,6 +77,10 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 | 015 | `015_stability_indexes_rls.sql` | İndeksler, RLS sıkılaştırma, field_move / patent_* log tipleri |
 | 016 | `016_patents.sql` | Patent modülü |
 | 017 | `017_notes_subscriptions_ai_workspace.sql` | Notlar, abonelik, AI anahtarı, proje çalışma alanı |
+| 018 | `018_ai_history_references.sql` | Yapay zekâ geçmişi, referans listeleri |
+| 019 | `019_sharing_spaces.sql` | Makale görünürlüğü, gruplar, ortak notlar, kendi Drive'ı, `visible_*` fonksiyonları |
+
+Yeni kurulumlar için hepsinin birleşimi: `supabase/setup.sql` (`npm run setup-sql` üretir).
 
 ---
 
@@ -120,6 +130,19 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 - Move undo: hedef alan silinmişse 410 döner
 - `undo_rename` ve `undo_move` kendileri geri alınamaz
 
+### Paylaşım ve Gruplar
+- Kimin neyi göreceğine veritabanındaki `visible_*` fonksiyonları karar verir; route'lar makale, proje ve
+  grupları **yalnızca** `lib/access.ts` üzerinden okur. Service role ile doğrudan okumak gizli satırları da getirir.
+- Bu fonksiyonlarda gömülü tabloya filtre, `select` içinde `*` yoksa hata verir (PostgREST).
+- Gizli makalenin PDF'i ortak klasöre konmaz, `/api/articles/<id>/pdf` üzerinden açılır (`lib/storage.ts`).
+- Yönetici gizli makaleleri göremez. Aktivite kaydında adları gizlenir (`lib/activity.ts`).
+- Migration 019 uygulanmadan önce her şey eskisi gibi herkese açıktır, paylaşım arayüzü görünmez.
+
+### Kurulum ve Dışa Aktarma
+- `kur.sh` / `kur.bat` → `scripts/setup.mjs` (.env) → `compose.yaml` (Postgres, PostgREST, Caddy, uygulama, günlük yedek)
+- `/admin/setup`: eksik ayarları söyler, ortak Drive'ı bağlar (`lib/central-account.ts`)
+- Grup ve proje ZIP'i: `lib/collection.ts`, `lib/zip.ts`; NotebookLM: `lib/notebooklm.ts` (`NOTEBOOKLM_API=1`)
+
 ### Yetki Modeli
 - Tüm yetki kontrolleri **sunucu tarafında** (route handler'larda)
 - Admin: `ADMIN_EMAILS` env var (virgülle ayrılmış)
@@ -138,8 +161,8 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 | `GOOGLE_CLIENT_SECRET` | ✓ | OAuth client secret |
 | `NEXTAUTH_SECRET` | ✓ | JWT imzalama |
 | `NEXTAUTH_URL` | ✓ | Uygulama URL'si |
-| `DRIVE_ROOT_FOLDER_ID` | ✓ | Paylaşılan kök klasör |
-| `CENTRAL_DRIVE_REFRESH_TOKEN` | ✓ | Merkezi Drive kimliği |
+| `DRIVE_ROOT_FOLDER_ID` | ✓ / uygulamadan | Paylaşılan kök klasör |
+| `CENTRAL_DRIVE_REFRESH_TOKEN` | ✓ / uygulamadan | Merkezi Drive kimliği; ikisi boşsa yönetici Kurulum durumu sayfasından bağlar |
 | `NEXT_PUBLIC_SUPABASE_URL` | ✓ | Supabase URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ✓ | Supabase anon key |
 | `SUPABASE_SERVICE_ROLE_KEY` | ✓ | Sunucu taraflı Supabase |
@@ -149,6 +172,7 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 | `AI_KEY_ENCRYPTION_SECRET` | önerilir | Kullanıcıların yapay zekâ anahtarlarını şifreler |
 | `CROSSREF_CONTACT_EMAIL` | önerilir | Polite pool UA header |
 | `OPENALEX_API_KEY` | önerilir | Ücretsiz; yoksa liste sorguları IP başına ortak günlük kotayı kullanır, kod tekil kayıtlara düşer |
+| `NOTEBOOKLM_API` | opsiyonel | `1`: NotebookLM'e doğrudan aktarma |
 | `CRON_SECRET` | opsiyonel | `/api/keep-alive` adresini yalnızca Vercel çağırabilir |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | opsiyonel | Service account (öncelikli Drive) |
 
@@ -171,8 +195,7 @@ hızlıca kavrama için; kod değişikliklerinde güncelle.
 
 ## Bilinen Açık İşler / TODO
 
-- [ ] Migration 015, 016 ve 017 production Supabase'e apply edilmeli
-- [ ] Migration 013 ve 014 production Supabase'e apply edilmeli
+- [ ] Migration 019 production Supabase'e apply edilmeli
 - [ ] `/api/admin/drive-migration/test-field` POST ile non-admin field klasörü göçü
 - [ ] Makale listesinde `normalized_authors[*].profile_url` gösterimi (kart view)
 - [ ] OpenAlex fallback: ORCID bulunamayan yazarlar için OpenAlex lookup

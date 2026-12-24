@@ -17,6 +17,16 @@ export type AiKind = typeof AI_KINDS[number]
 export type AiStatus = "answering" | "done" | "interrupted"
 export type AiQueryRow = { id: string; chat_id: string; user_id: string; kind: AiKind; article_id: string | null; project_id: string | null; company_id: string | null; subject: string; question: string; answer: string; status: AiStatus; provider: string; access: string | null; created_at: string }
 
+export type Visibility = "public" | "restricted"
+export type ArticleStorage = "field" | "private" | "user"
+/** Added by migration 019; absent on rows read before it is applied. */
+type SharingColumns = { visibility?: Visibility; storage?: ArticleStorage; drive_user_id?: string | null }
+export type SpaceVisibility = "members" | "public"
+export type SpaceRole = "manager" | "member"
+export type SpaceRow = { id: string; name: string; description: string | null; visibility: SpaceVisibility; drive_user_id: string | null; invite_token: string | null; invite_expires_at: string | null; created_by: string | null; created_at: string }
+type ProjectSharing = { visibility?: "public" | "space"; space_id?: string | null }
+type NameCounts = { Args: { viewer: string }; Returns: Array<{ id: string; name: string; article_count: number }> }
+
 export type Database = {
   public: {
     Tables: {
@@ -57,9 +67,9 @@ export type Database = {
         ]
       }
       articles: {
-        Row: { id: string; title: string; authors: string; year: number | null; abstract: string | null; source_url: string | null; notes: string | null; git_repo_url: string | null; field_id: string; drive_file_id: string; drive_web_link: string; drive_folder_path: string; added_by: string | null; added_at: string; authors_needs_review: boolean; citation_count: number | null; citation_count_source: string | null; citation_count_updated_at: string | null }
-        Insert: { id?: string; title: string; authors: string; year?: number | null; abstract?: string | null; source_url?: string | null; notes?: string | null; git_repo_url?: string | null; field_id: string; drive_file_id: string; drive_web_link: string; drive_folder_path: string; added_by?: string | null; added_at?: string; authors_needs_review?: boolean; citation_count?: number | null; citation_count_source?: string | null; citation_count_updated_at?: string | null }
-        Update: { id?: string; title?: string; authors?: string; year?: number | null; abstract?: string | null; source_url?: string | null; notes?: string | null; git_repo_url?: string | null; field_id?: string; drive_file_id?: string; drive_web_link?: string; drive_folder_path?: string; added_by?: string | null; added_at?: string; authors_needs_review?: boolean; citation_count?: number | null; citation_count_source?: string | null; citation_count_updated_at?: string | null }
+        Row: { id: string; title: string; authors: string; year: number | null; abstract: string | null; source_url: string | null; notes: string | null; git_repo_url: string | null; field_id: string; drive_file_id: string; drive_web_link: string; drive_folder_path: string; added_by: string | null; added_at: string; authors_needs_review: boolean; citation_count: number | null; citation_count_source: string | null; citation_count_updated_at: string | null } & SharingColumns
+        Insert: { id?: string; title: string; authors: string; year?: number | null; abstract?: string | null; source_url?: string | null; notes?: string | null; git_repo_url?: string | null; field_id: string; drive_file_id: string; drive_web_link: string; drive_folder_path: string; added_by?: string | null; added_at?: string; authors_needs_review?: boolean; citation_count?: number | null; citation_count_source?: string | null; citation_count_updated_at?: string | null } & SharingColumns
+        Update: { id?: string; title?: string; authors?: string; year?: number | null; abstract?: string | null; source_url?: string | null; notes?: string | null; git_repo_url?: string | null; field_id?: string; drive_file_id?: string; drive_web_link?: string; drive_folder_path?: string; added_by?: string | null; added_at?: string; authors_needs_review?: boolean; citation_count?: number | null; citation_count_source?: string | null; citation_count_updated_at?: string | null } & SharingColumns
         Relationships: [
           { foreignKeyName: "articles_field_id_fkey"; columns: ["field_id"]; isOneToOne: false; referencedRelation: "fields"; referencedColumns: ["id"] },
           { foreignKeyName: "articles_added_by_fkey"; columns: ["added_by"]; isOneToOne: false; referencedRelation: "users"; referencedColumns: ["id"] }
@@ -75,9 +85,9 @@ export type Database = {
         ]
       }
       projects: {
-        Row: { id: string; name: string; description: string | null; goals?: string | null; created_by: string | null; created_at: string }
-        Insert: { id?: string; name: string; description?: string | null; goals?: string | null; created_by?: string | null; created_at?: string }
-        Update: { id?: string; name?: string; description?: string | null; goals?: string | null; created_by?: string | null; created_at?: string }
+        Row: { id: string; name: string; description: string | null; goals?: string | null; created_by: string | null; created_at: string } & ProjectSharing
+        Insert: { id?: string; name: string; description?: string | null; goals?: string | null; created_by?: string | null; created_at?: string } & ProjectSharing
+        Update: { id?: string; name?: string; description?: string | null; goals?: string | null; created_by?: string | null; created_at?: string } & ProjectSharing
         Relationships: [
           { foreignKeyName: "projects_created_by_fkey"; columns: ["created_by"]; isOneToOne: false; referencedRelation: "users"; referencedColumns: ["id"] }
         ]
@@ -142,9 +152,9 @@ export type Database = {
         ]
       }
       notifications: {
-        Row: { id: string; user_id: string; type: string; article_id: string | null; comment_id: string | null; actor_id: string | null; is_read: boolean; created_at: string; pending_action_id: string | null }
-        Insert: { id?: string; user_id: string; type: string; article_id?: string | null; comment_id?: string | null; actor_id?: string | null; is_read?: boolean; created_at?: string; pending_action_id?: string | null }
-        Update: { id?: string; user_id?: string; type?: string; article_id?: string | null; comment_id?: string | null; actor_id?: string | null; is_read?: boolean; created_at?: string; pending_action_id?: string | null }
+        Row: { id: string; user_id: string; type: string; article_id: string | null; comment_id: string | null; actor_id: string | null; is_read: boolean; created_at: string; pending_action_id: string | null; space_id?: string | null }
+        Insert: { id?: string; user_id: string; type: string; article_id?: string | null; comment_id?: string | null; actor_id?: string | null; is_read?: boolean; created_at?: string; pending_action_id?: string | null; space_id?: string | null }
+        Update: { id?: string; user_id?: string; type?: string; article_id?: string | null; comment_id?: string | null; actor_id?: string | null; is_read?: boolean; created_at?: string; pending_action_id?: string | null; space_id?: string | null }
         Relationships: [
           { foreignKeyName: "notifications_user_id_fkey"; columns: ["user_id"]; isOneToOne: false; referencedRelation: "users"; referencedColumns: ["id"] },
           { foreignKeyName: "notifications_article_id_fkey"; columns: ["article_id"]; isOneToOne: false; referencedRelation: "articles"; referencedColumns: ["id"] },
@@ -174,9 +184,25 @@ export type Database = {
       ai_queries: NewTable<AiQueryRow, "user_id" | "kind" | "question" | "provider">
       article_references: NewTable<{ article_id: string; source_url: string | null; items: Json; complete: boolean; fetched_at: string }, "article_id" | "items" | "complete">
       project_reading_items: NewTable<{ project_id: string; article_id: string; is_done: boolean; added_by: string | null; created_at: string }, "project_id" | "article_id">
+      spaces: NewTable<SpaceRow, "name">
+      space_members: NewTable<{ space_id: string; user_id: string; role: SpaceRole; added_at: string }, "space_id" | "user_id">
+      space_articles: NewTable<{ space_id: string; article_id: string; added_by: string | null; added_at: string }, "space_id" | "article_id">
+      article_shares: NewTable<{ article_id: string; user_id: string; added_at: string }, "article_id" | "user_id">
+      shared_notes: NewTable<{ id: string; article_id: string | null; space_id: string | null; body: string; version: number; updated_by: string | null; updated_at: string }, "body">
+      drive_connections: NewTable<{ user_id: string; encrypted_token: string; folder_id: string; connected_at: string }, "user_id" | "encrypted_token" | "folder_id">
+      app_settings: NewTable<{ key: string; value: string }, "key" | "value">
     }
     Views: Record<string, never>
-    Functions: Record<string, never>
+    Functions: {
+      visible_articles: { Args: { viewer: string }; Returns: Database["public"]["Tables"]["articles"]["Row"][] }
+      visible_projects: { Args: { viewer: string }; Returns: Database["public"]["Tables"]["projects"]["Row"][] }
+      visible_spaces: { Args: { viewer: string }; Returns: SpaceRow[] }
+      article_audience: { Args: { target: string }; Returns: Array<{ user_id: string }> }
+      visible_read_status: { Args: { viewer: string }; Returns: Array<{ article_id: string; status: "reading" | "read" }> }
+      visible_tags: NameCounts
+      visible_authors: NameCounts
+      visible_organizations: NameCounts
+    }
     Enums: Record<string, never>
     CompositeTypes: Record<string, never>
   }
@@ -233,6 +259,7 @@ export interface PendingActionWithDetails extends PendingFieldAction {
 export interface NotificationWithDetails extends DBNotification {
   actor: Pick<DBUser, "id" | "name" | "email" | "image"> | null
   article: Pick<DBArticle, "id" | "title"> | null
+  space?: Pick<SpaceRow, "id" | "name"> | null
   pending_action?: {
     id: string
     action_type: string

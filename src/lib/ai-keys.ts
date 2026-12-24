@@ -1,36 +1,12 @@
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto"
 import { supabase } from "@/lib/supabase"
 import { must } from "@/lib/api"
+import { decryptKey, encryptKey } from "@/lib/secret-box"
 import { isProviderId, PROVIDERS, type AiKeyStatus, type ProviderId } from "@/lib/ai-providers"
 
 /** A user's keys, one per provider; `active` is the one in use. Stored as one encrypted text. */
 export interface AiKeys {
   active: ProviderId
   keys: Partial<Record<ProviderId, { key: string; model?: string }>>
-}
-
-// ── AES-256-GCM, bound to the owner ──────────────────────────────────────────
-
-function encryptionKey(): Buffer {
-  const secret = process.env.AI_KEY_ENCRYPTION_SECRET || process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET
-  if (!secret) throw new Error("AI_KEY_ENCRYPTION_SECRET or NEXTAUTH_SECRET is required")
-  return Buffer.from(hkdfSync("sha256", secret, "literature-hub", "user-ai-keys", 32))
-}
-
-export function encryptKey(plain: string, userId: string): string {
-  const iv = randomBytes(12)
-  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv)
-  cipher.setAAD(Buffer.from(userId))
-  const data = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()])
-  return Buffer.concat([iv, cipher.getAuthTag(), data]).toString("base64")
-}
-
-export function decryptKey(stored: string, userId: string): string {
-  const raw = Buffer.from(stored, "base64")
-  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), raw.subarray(0, 12))
-  decipher.setAAD(Buffer.from(userId))
-  decipher.setAuthTag(raw.subarray(12, 28))
-  return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8")
 }
 
 // ── Storage ──────────────────────────────────────────────────────────────────

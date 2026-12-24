@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { supabase } from "@/lib/supabase"
+import { articleAudience, requireArticle } from "@/lib/access"
 import { ApiError, jsonBody, must, route } from "@/lib/api"
 
 const MAX_RECIPIENTS = 50
@@ -12,7 +13,11 @@ export const POST = route<{ id: string }>(async ({ request, params: { id }, user
   if (wanted.length === 0 || wanted.length > MAX_RECIPIENTS) {
     throw new ApiError(400, `1 ile ${MAX_RECIPIENTS} arasında kişi seçin`)
   }
-  must(await supabase.from("articles").select("id").eq("id", id).single())
+  await requireArticle(userId, id)
+  const audience = await articleAudience(id)
+  if (!wanted.every((user) => audience.has(user))) {
+    throw new ApiError(409, "Seçtiğiniz kişilerden bazıları bu gizli makaleyi göremiyor. Önce makaleyi onlarla paylaşın")
+  }
 
   // Someone who has not read the previous recommendation yet is not notified again.
   const waiting = must(await supabase

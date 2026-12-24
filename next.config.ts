@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Set in the Dockerfile only: a self-contained server without node_modules.
+  ...(process.env.STANDALONE && { output: "standalone" as const }),
   // googleapis uses Node.js streams – must run in Node.js runtime, not Edge
   serverExternalPackages: ["googleapis", "google-auth-library"],
   async headers() {

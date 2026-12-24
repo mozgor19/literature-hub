@@ -5,7 +5,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { signOut } from "next-auth/react"
 import { useSession } from "next-auth/react"
-import { BookOpen, BookText, FolderTree, LogOut, FolderOpen, ChevronDown, User, ShieldAlert, Sparkles, History, ScrollText, Download } from "lucide-react"
+import { BookOpen, BookText, FolderTree, LogOut, FolderOpen, ChevronDown, User, ShieldAlert, ListChecks, Sparkles, History, ScrollText, Download, UsersRound } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -21,7 +21,9 @@ const navLinks = [
   { href: "/patents", label: "Patentler", icon: ScrollText },
   { href: "/fields", label: "Alanlar", icon: FolderTree },
   { href: "/projects", label: "Projeler", icon: FolderOpen },
-  { href: "/activity", label: "Aktivite", icon: History },
+  { href: "/spaces", label: "Gruplar", icon: UsersRound },
+  // On smaller screens it is in the user menu.
+  { href: "/activity", label: "Aktivite", icon: History, wideOnly: true },
 ]
 
 export function Navbar() {
@@ -44,13 +46,15 @@ export function Navbar() {
 
         {/* Nav links */}
         <nav className="flex items-center gap-0.5 ml-2">
-          {navLinks.map(({ href, label, icon: Icon }) => (
+          {navLinks.map(({ href, label, icon: Icon, wideOnly }) => (
             <Link
               key={href}
               href={href}
+              aria-label={label}
               className={cn(
-                "flex items-center gap-1.5 rounded-md px-2 sm:px-3 py-1.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground",
-                pathname === href || (href === "/patents" && pathname.startsWith("/patents/"))
+                wideOnly ? "hidden lg:flex" : "flex",
+                "items-center gap-1.5 rounded-md px-2 sm:px-3 py-1.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground",
+                pathname === href || (["/patents", "/spaces"].includes(href) && pathname.startsWith(`${href}/`))
                   ? "bg-accent text-accent-foreground"
                   : "text-muted-foreground"
               )}
@@ -100,7 +104,7 @@ export function Navbar() {
                     </div>
                   )}
                   <span className="hidden sm:inline text-sm">{session.user.name}</span>
-                  <ChevronDown className="h-3 w-3 opacity-50" />
+                  <ChevronDown className="hidden h-3 w-3 opacity-50 sm:block" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52">
@@ -109,17 +113,31 @@ export function Navbar() {
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 {session.user.isAdmin && (
-                  <DropdownMenuItem asChild>
-                    <Link href="/admin/duplicates" className="cursor-pointer">
-                      <ShieldAlert className="h-4 w-4 mr-2" />
-                      Olası Tekrarlar
-                    </Link>
-                  </DropdownMenuItem>
+                  <>
+                    <DropdownMenuItem asChild>
+                      <Link href="/admin/duplicates" className="cursor-pointer">
+                        <ShieldAlert className="h-4 w-4 mr-2" />
+                        Olası Tekrarlar
+                      </Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem asChild>
+                      <Link href="/admin/setup" className="cursor-pointer">
+                        <ListChecks className="h-4 w-4 mr-2" />
+                        Kurulum durumu
+                      </Link>
+                    </DropdownMenuItem>
+                  </>
                 )}
                 <DropdownMenuItem asChild>
                   <Link href="/profile" className="cursor-pointer">
                     <User className="h-4 w-4 mr-2" />
                     Profilim
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild className="lg:hidden">
+                  <Link href="/activity" className="cursor-pointer">
+                    <History className="h-4 w-4 mr-2" />
+                    Aktivite
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>

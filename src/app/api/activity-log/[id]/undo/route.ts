@@ -4,6 +4,8 @@ import { supabase } from "@/lib/supabase"
 import { revalidateFields } from "@/lib/cache"
 import { isAdmin } from "@/lib/permissions"
 import { moveDriveFile } from "@/lib/drive"
+import { visibleArticles } from "@/lib/access"
+import { isInFieldFolder } from "@/lib/storage"
 import { executeRename } from "@/lib/fieldActions"
 
 type Params = { params: Promise<{ id: string }> }
@@ -77,11 +79,8 @@ export async function POST(_req: Request, { params }: Params) {
   if (entry.action_type === "move") {
     if (!entry.article_id) return NextResponse.json({ error: "Makale bulunamadı (silindi)" }, { status: 410 })
 
-    const { data: article } = await supabase
-      .from("articles")
-      .select("id, field_id, drive_file_id")
-      .eq("id", entry.article_id)
-      .single()
+    const { data: article } = await (await visibleArticles(session.user.id))
+      .select("*").eq("id", entry.article_id).maybeSingle()
 
     if (!article) return NextResponse.json({ error: "Makale silindi, geri alma yapılamaz" }, { status: 410 })
 
@@ -116,7 +115,7 @@ export async function POST(_req: Request, { params }: Params) {
     // Move Drive file back
     const oldDriveFolder = targetField.drive_folder_id ?? (oldVal.drive_parent_folder_id as string | null)
     const newDriveFolder = newVal.drive_parent_folder_id as string | null
-    if (article.drive_file_id && oldDriveFolder && newDriveFolder) {
+    if (isInFieldFolder(article) && article.drive_file_id && oldDriveFolder && newDriveFolder) {
       try {
         await moveDriveFile(article.drive_file_id, oldDriveFolder, newDriveFolder)
       } catch (err) {

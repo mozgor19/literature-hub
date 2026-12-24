@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button"
 import { FormDialog } from "@/components/ui/form-dialog"
 import { fetchJson, sendJson } from "@/lib/fetch-json"
 import { DomainMenu } from "./DomainMenu"
-import { EmptyState, PatentShell } from "./PatentShell"
+import { EmptyState, PageShell } from "@/components/ui/page-shell"
 
 interface Domain { id: string; name: string; slug: string; description: string | null; created_by: string | null; company_count: number; patent_count: number }
 
@@ -21,7 +21,7 @@ export function PatentDomains() {
   })
 
   return (
-    <PatentShell
+    <PageShell
       title="Patentler" subtitle="Faaliyet alanlarına göre şirketler, yol haritaları ve patentleri"
       isLoading={isLoading} error={error}
       action={<Button size="sm" onClick={() => setAdding(true)}><Plus className="h-4 w-4" />Yeni Alan</Button>}
@@ -55,6 +55,6 @@ export function PatentDomains() {
           }}
         />
       )}
-    </PatentShell>
+    </PageShell>
   )
 }

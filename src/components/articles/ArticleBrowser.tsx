@@ -21,7 +21,7 @@ export function ArticleBrowser() {
   const [bibtexDialog, setBibtexDialog] = useState<{ bibtex: string; filename: string } | null>(null)
   const queryClient = useQueryClient()
   const filters = useArticleFilters()
-  const { fieldId, tags, authors, orgs, yearMin, yearMax, q, readStatus, sort, page } = filters
+  const { fieldId, tags, authors, orgs, yearMin, yearMax, q, readStatus, visibility, space, sort, page } = filters
 
   // Shown until the server answers: the filtered list when it can be computed
   // from what is loaded, otherwise the previous list, dimmed.
@@ -56,7 +56,7 @@ export function ArticleBrowser() {
     }
   }
 
-  const hasFilters = !!(fieldId || tags || authors || orgs || yearMin || yearMax || q || readStatus)
+  const hasFilters = !!(fieldId || tags || authors || orgs || yearMin || yearMax || q || readStatus || visibility || space)
   const readStatusCounts = data?.read_status_counts
 
   return (

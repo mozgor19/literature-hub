@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { isAdmin } from "@/lib/permissions"
-import { supabase } from "@/lib/supabase"
+import { visibleArticles } from "@/lib/access"
 import { diceSimilarity, normalizeDoi, TITLE_SIM_THRESHOLD } from "@/lib/similarity"
 
 export interface DuplicateArticle {
@@ -26,8 +26,7 @@ export async function GET() {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  const { data: articles, error } = await supabase
-    .from("articles")
+  const { data: articles, error } = await (await visibleArticles(session.user.id))
     .select("id, title, authors, year, source_url, drive_web_link")
     .order("added_at", { ascending: false })
 

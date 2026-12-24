@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
+import { visibleArticles } from "@/lib/access"
+import { isInFieldFolder } from "@/lib/storage"
 import { isAdmin } from "@/lib/permissions"
 import { copyDriveFile } from "@/lib/drive"
 
@@ -34,13 +36,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "article_id gerekli" }, { status: 400 })
   }
 
-  const { data: article } = await supabase
-    .from("articles")
-    .select("id, title, drive_file_id, drive_web_link, field_id, fields!field_id(drive_folder_id)")
+  const { data: article } = await (await visibleArticles(session.user.id))
+    .select("*, fields!field_id(drive_folder_id)")
     .eq("id", body.article_id)
-    .single()
+    .maybeSingle()
 
   if (!article) return NextResponse.json({ error: "Makale bulunamadı" }, { status: 404 })
+  if (!isInFieldFolder(article)) return NextResponse.json({ error: "Gizli makalenin dosyası ortak klasöre kopyalanamaz" }, { status: 422 })
 
   const fieldDriveFolderId = (article.fields as { drive_folder_id: string | null } | null)?.drive_folder_id
   if (!fieldDriveFolderId) {

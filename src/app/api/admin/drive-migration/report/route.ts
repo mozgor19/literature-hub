@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
+import { NO_ID, visibleArticles } from "@/lib/access"
 import { isAdmin } from "@/lib/permissions"
 
 /**
@@ -36,15 +37,14 @@ export async function GET() {
   const { count: adminArticles } = await supabase
     .from("articles")
     .select("id", { count: "exact", head: true })
-    .eq("added_by", adminUserId ?? "00000000-0000-0000-0000-000000000000")
+    .eq("added_by", adminUserId ?? NO_ID)
 
   const needsMigrationCount = (totalArticles ?? 0) - (adminArticles ?? 0)
 
   // Get a sample of articles needing migration (first 10)
-  const { data: sampleArticles } = await supabase
-    .from("articles")
+  const { data: sampleArticles } = await (await visibleArticles(adminUserId ?? NO_ID))
     .select("id, title, drive_file_id, drive_web_link, added_by, field_id, fields!field_id(drive_folder_id)")
-    .neq("added_by", adminUserId ?? "00000000-0000-0000-0000-000000000000")
+    .neq("added_by", adminUserId ?? NO_ID)
     .not("added_by", "is", null)
     .limit(10)
 
@@ -56,7 +56,7 @@ export async function GET() {
   const { count: adminFields } = await supabase
     .from("fields")
     .select("id", { count: "exact", head: true })
-    .eq("created_by", adminUserId ?? "00000000-0000-0000-0000-000000000000")
+    .eq("created_by", adminUserId ?? NO_ID)
 
   return NextResponse.json({
     admin_user_id: adminUserId,

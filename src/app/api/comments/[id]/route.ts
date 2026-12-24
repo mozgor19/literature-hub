@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
 import { isAdmin } from "@/lib/permissions"
+import { visibleArticleIds } from "@/lib/access"
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -19,11 +20,13 @@ export async function PUT(req: Request, { params }: Params) {
 
   const { data: comment } = await supabase
     .from("comments")
-    .select("id, user_id, is_deleted")
+    .select("id, article_id, user_id, is_deleted")
     .eq("id", id)
     .single()
 
-  if (!comment) return NextResponse.json({ error: "Yorum bulunamadı" }, { status: 404 })
+  if (!comment || !(await visibleArticleIds(session.user.id, [comment.article_id])).has(comment.article_id)) {
+    return NextResponse.json({ error: "Yorum bulunamadı" }, { status: 404 })
+  }
   if (comment.is_deleted) return NextResponse.json({ error: "Silinmiş yorum düzenlenemez" }, { status: 400 })
   if (comment.user_id !== session.user.id) {
     return NextResponse.json({ error: "Bu yorumu düzenleme yetkiniz yok" }, { status: 403 })
@@ -50,11 +53,13 @@ export async function DELETE(_req: Request, { params }: Params) {
 
   const { data: comment } = await supabase
     .from("comments")
-    .select("id, user_id, is_deleted")
+    .select("id, article_id, user_id, is_deleted")
     .eq("id", id)
     .single()
 
-  if (!comment) return NextResponse.json({ error: "Yorum bulunamadı" }, { status: 404 })
+  if (!comment || !(await visibleArticleIds(session.user.id, [comment.article_id])).has(comment.article_id)) {
+    return NextResponse.json({ error: "Yorum bulunamadı" }, { status: 404 })
+  }
 
   const canDelete = isAdmin(session.user.email) || comment.user_id === session.user.id
   if (!canDelete) return NextResponse.json({ error: "Bu yorumu silme yetkiniz yok" }, { status: 403 })

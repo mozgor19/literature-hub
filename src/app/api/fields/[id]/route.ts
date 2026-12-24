@@ -123,7 +123,7 @@ export async function DELETE(_req: Request, { params }: Params) {
 
   if ((articleCount ?? 0) > 0) {
     return NextResponse.json(
-      { error: "Bu alanda makale var, önce makaleleri silin veya \"Taşı ve Sil\" işlemini kullanın" },
+      { error: "Bu alanda makale var (sizin göremediğiniz gizli makaleler de olabilir), önce makaleleri silin veya \"Taşı ve Sil\" işlemini kullanın" },
       { status: 400 }
     )
   }

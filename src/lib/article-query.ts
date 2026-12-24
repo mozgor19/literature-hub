@@ -12,6 +12,9 @@ export interface ArticleFilterValues {
   yearMax: string
   q: string
   readStatus: string
+  visibility: string
+  /** Id of a group. */
+  space: string
   sort: string
   page: number
 }
@@ -32,6 +35,7 @@ export function parseFilters(params: URLSearchParams): ArticleFilterValues {
   return {
     fieldId: get("field_id"), tags: get("tags"), authors: get("authors"), orgs: get("orgs"),
     yearMin: get("year_min"), yearMax: get("year_max"), q: get("q"), readStatus: get("read_status"),
+    visibility: get("visibility"), space: get("space"),
     sort: get("sort") || DEFAULT_SORT, page: Math.max(1, Number(get("page")) || 1),
   }
 }
@@ -42,6 +46,7 @@ export function filterParams(f: ArticleFilterValues): URLSearchParams {
   const set = (key: string, value: string) => { if (value) params.set(key, value) }
   set("field_id", f.fieldId); set("tags", f.tags); set("authors", f.authors); set("orgs", f.orgs)
   set("year_min", f.yearMin); set("year_max", f.yearMax); set("q", f.q); set("read_status", f.readStatus)
+  set("visibility", f.visibility); set("space", f.space)
   if (f.sort !== DEFAULT_SORT) params.set("sort", f.sort)
   params.set("page", String(f.page))
   return params

@@ -4,6 +4,8 @@ Araştırma grubunun ortak makale havuzu. PDF'leri Google Drive'da depolar, Supa
 
 **Canlı:** [literature-hub-amber.vercel.app](https://literature-hub-amber.vercel.app)
 
+**Kendi kopyanızı kurmak için:** [adım adım kurulum rehberi](docs/kurulum.md). Teknik bilgi gerekmez; internette (Vercel + Supabase) ya da tek dosyayla kendi bilgisayarınızda (Docker) çalışır.
+
 ## Özellikler
 
 | Kategori | Özellik |
@@ -12,6 +14,10 @@ Araştırma grubunun ortak makale havuzu. PDF'leri Google Drive'da depolar, Supa
 | **Makaleler** | PDF yükleme, Crossref/arXiv ile otomatik metadata doldurma, BibTeX dışa aktarım |
 | **Yazarlar** | Normalize yazar DB, ORCID/OpenAlex kimliği otomatik eşleştirme, profil linki |
 | **Patentler** | Alan → Şirket → Alt alan → Patent ağacı, şirket yol haritası makalesi, PDF yükleme |
+| **Paylaşım** | Her makale için "Herkes" veya "Yalnızca seçtiklerim" (kişiler, gruplar); eklerken sorulur |
+| **Gruplar** | Kendi çalışma alanı: davet bağlantısı, grup makaleleri, projeleri ve birlikte yazılan not |
+| **Kendi Drive'ım** | Gizli PDF'ler isteyen kişinin veya grubun kendi Google Drive'ında durur |
+| **Dışa aktarma** | Grup veya proje: PDF'ler, kaynakça ve notlar tek ZIP; NotebookLM'e aktarma |
 | **Projeler** | Makale ve patent referansları, okuma listesi, ekip sohbeti; kopya oluşturulmaz |
 | **Notlar** | Kişisel Markdown + LaTeX notu, isteğe bağlı paylaşım, `.tex` / Overleaf aktarımı |
 | **Yapay zeka** | Kullanıcının kendi anahtarıyla (Gemini, Claude, GPT, DeepSeek, OpenRouter) makale ve proje sohbeti, istem iyileştirme |
@@ -48,7 +54,7 @@ klasörü bile admin silebilir, çünkü asıl sahibi merkezi hesaptır.
 
 ---
 
-## Kurulum
+## Geliştirme ortamı
 
 ### 1. Bağımlılıkları yükle
 
@@ -66,7 +72,9 @@ cp .env.example .env.local
 ### 3. Supabase şemasını uygula
 
 Supabase SQL Editor'e `supabase/migrations/` altındaki dosyaları **sırayla** çalıştırın
-(`001_initial.sql` → `002_...` → ... → son migration).
+(`001_initial.sql` → `002_...` → ... → son migration). Yeni ve boş bir veritabanında hepsinin
+birleşimi olan `supabase/setup.sql` tek seferde çalıştırılabilir; yeni migration ekleyince
+`npm run setup-sql` ile yenileyin (bir test denetler).
 
 ### 4. Geliştirme sunucusunu başlat
 
@@ -90,7 +98,7 @@ Patent sayfalarını örnek veriyle denemek için (yalnızca geliştirme ortamı
 2. **OAuth consent screen** → External → uygulama adı + support e-posta → **Scopes:**
    - `https://www.googleapis.com/auth/userinfo.email`
    - `https://www.googleapis.com/auth/userinfo.profile`
-   - `https://www.googleapis.com/auth/drive`
+   - `https://www.googleapis.com/auth/drive.file`
 3. **Credentials → Create → OAuth client ID** → Web application
    - Authorized redirect URIs: `http://localhost:3000/api/auth/callback/google`
    - (Production'da da kendi URL'nizi ekleyin)
@@ -145,11 +153,18 @@ ALLOWED_EMAILS=           # Giriş yapabilenler (e-posta veya @alanadi); boşsa 
 # Opsiyonel
 CROSSREF_CONTACT_EMAIL=   # Crossref "polite pool" için e-posta (önerilir)
 CRON_SECRET=              # İsteğe bağlı: /api/keep-alive adresini yalnızca Vercel çağırabilsin
+NOTEBOOKLM_API=           # 1: NotebookLM'e tek tıkla aktarma (docs/kurulum.md)
 OPENALEX_API_KEY=         # Ücretsiz OpenAlex anahtarı: referans ve atıf sorguları için (önerilir)
 AI_KEY_ENCRYPTION_SECRET= # Kullanıcıların yapay zekâ anahtarlarını şifreler; boşsa NEXTAUTH_SECRET'tan türetilir
 ```
 
-### `CENTRAL_DRIVE_REFRESH_TOKEN` nasıl alınır
+### Ortak Drive hesabı
+
+En kolay yol: `CENTRAL_DRIVE_REFRESH_TOKEN` ve `DRIVE_ROOT_FOLDER_ID` boş bırakılır, yönetici
+siteye girip **Kurulum durumu** sayfasında **Benim Drive'ımı ortak kütüphane yap** düğmesine basar.
+Aşağıdaki ortam değişkenleri tanımlıysa onlar geçerlidir.
+
+### `CENTRAL_DRIVE_REFRESH_TOKEN` nasıl alınır (elle)
 
 Tüm Drive işlemleri (yükleme, taşıma, silme) sunucu tarafında tek bir merkezi
 admin hesabıyla yürütülür. Bu sayede dosya sahipliği sorunları oluşmaz.

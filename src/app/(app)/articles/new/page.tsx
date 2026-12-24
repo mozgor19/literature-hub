@@ -2,7 +2,8 @@ import { AddArticleForm } from "@/components/articles/AddArticleForm"
 
 export const metadata = { title: "Makale Ekle – Literature Hub" }
 
-export default function NewArticlePage() {
+export default async function NewArticlePage({ searchParams }: { searchParams: Promise<{ space?: string | string[] }> }) {
+  const { space } = await searchParams
   return (
     <div className="max-w-2xl mx-auto">
       <div className="mb-6">
@@ -12,7 +13,7 @@ export default function NewArticlePage() {
         </p>
       </div>
       <div className="rounded-xl border bg-card p-6 shadow-sm">
-        <AddArticleForm />
+        <AddArticleForm spaceId={typeof space === "string" ? space : undefined} />
       </div>
     </div>
   )

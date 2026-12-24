@@ -3,6 +3,8 @@ import { revalidatePath } from "next/cache"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
 import { moveDriveFile } from "@/lib/drive"
+import { visibleArticles } from "@/lib/access"
+import { isInFieldFolder } from "@/lib/storage"
 
 type Params = { params: Promise<{ id: string }> }
 
@@ -15,11 +17,7 @@ export async function PATCH(request: Request, { params }: Params) {
   const newFieldId = body.field_id?.trim()
   if (!newFieldId) return NextResponse.json({ error: "Hedef alan gerekli" }, { status: 400 })
 
-  const { data: article } = await supabase
-    .from("articles")
-    .select("id, added_by, field_id, drive_file_id, drive_folder_path")
-    .eq("id", id)
-    .single()
+  const { data: article } = await (await visibleArticles(session.user.id)).select("*").eq("id", id).maybeSingle()
 
   if (!article) return NextResponse.json({ error: "Makale bulunamadı" }, { status: 404 })
 
@@ -37,8 +35,8 @@ export async function PATCH(request: Request, { params }: Params) {
 
   if (!targetField) return NextResponse.json({ error: "Hedef alan bulunamadı" }, { status: 404 })
 
-  // Move Drive file if both folders exist
-  if (article.drive_file_id && sourceField?.drive_folder_id && targetField.drive_folder_id) {
+  // A public article's file moves along, if both folders exist
+  if (isInFieldFolder(article) && article.drive_file_id && sourceField?.drive_folder_id && targetField.drive_folder_id) {
     try {
       await moveDriveFile(
         article.drive_file_id,

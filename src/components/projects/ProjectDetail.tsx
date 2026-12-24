@@ -3,14 +3,17 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import Link from "next/link"
 import { useSession } from "next-auth/react"
+import { projectSpaceFields } from "@/components/projects/projectSpace"
+import { useSpaces } from "@/components/sharing/useMembers"
 import { toast } from "sonner"
-import { ExternalLink, Copy, X, ArrowLeft, Check, Loader2, Trash2, BookMarked, GitBranch, Pencil, Plus } from "lucide-react"
+import { ExternalLink, Copy, X, ArrowLeft, Check, Loader2, Trash2, BookMarked, GitBranch, Pencil, Plus, UsersRound } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DeleteProjectDialog } from "@/components/projects/DeleteProjectDialog"
 import { AttachDialog } from "@/components/projects/AttachDialog"
+import { ExportButton } from "@/components/export/ExportButton"
 import { ProjectChat } from "@/components/projects/ProjectChat"
 import { ProjectPatents, type ProjectPatent } from "@/components/projects/ProjectPatents"
 import { ReadingStateButton, type ReadingState } from "@/components/projects/ReadingStateButton"
@@ -20,6 +23,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
 import { formatYear, truncate, formatDate } from "@/lib/utils"
+import { absoluteLink, pdfLinkLabel } from "@/lib/pdf-link"
 import { Tooltip } from "@/components/ui/tooltip"
 import { FormDialog } from "@/components/ui/form-dialog"
 import { fetchJson, sendJson } from "@/lib/fetch-json"
@@ -50,18 +54,26 @@ interface ProjectData {
   created_by_user: { name: string | null; email: string } | null
   articles: ProjectArticle[]
   patents: ProjectPatent[]
+  /** The group it belongs to and who sees it; missing before migration 019. */
+  space_id?: string | null
+  visibility?: "public" | "space"
+  space?: { id: string; name: string } | null
+  can_edit: boolean
+  /** Articles of the project that this user may not see. */
+  hidden_count: number
+  similar: Array<{ id: string; name: string; shared: number }>
 }
 
 function CopyBtn({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   return (
-    <Tooltip content={copied ? "Kopyalandı!" : "Drive bağlantısını kopyala"}>
+    <Tooltip content={copied ? "Kopyalandı!" : "PDF bağlantısını kopyala"}>
       <Button
         variant="ghost"
         size="icon"
         className="h-7 w-7"
         onClick={async () => {
-          await navigator.clipboard.writeText(text)
+          await navigator.clipboard.writeText(absoluteLink(text))
           setCopied(true)
           setTimeout(() => setCopied(false), 2000)
         }}
@@ -80,6 +92,7 @@ export function ProjectDetail({ id }: { id: string }) {
   const [attaching, setAttaching] = useState(false)
   const [editing, setEditing] = useState(false)
   const { data: session } = useSession()
+  const { data: spaces = [] } = useSpaces()
 
   const { data: project, isLoading } = useQuery<ProjectData>({
     queryKey: ["project", id],
@@ -125,7 +138,8 @@ export function ProjectDetail({ id }: { id: string }) {
     )
   }
 
-  const canEdit = !!session?.user && (session.user.isAdmin || project.created_by === session.user.id)
+  const canEdit = project.can_edit
+  const isOwner = project.created_by === session?.user?.id
 
   const extraActions = (article: ProjectArticle) => (
     <>
@@ -172,6 +186,7 @@ export function ProjectDetail({ id }: { id: string }) {
                 BibTeX
               </Button>
             )}
+            <ExportButton kind="projects" id={id} name={project.name} />
             <Button variant="outline" size="sm" onClick={() => setShowDeleteDialog(true)}>
               <Trash2 className="h-4 w-4" />
               Projeyi Sil
@@ -194,6 +209,7 @@ export function ProjectDetail({ id }: { id: string }) {
               ...(project.goals === undefined ? [] : [
                 { name: "goals", label: "Hedefler", type: "textarea" as const, initial: project.goals, rows: 4 },
               ]),
+              ...(isOwner ? projectSpaceFields(spaces, project) : []),
             ]}
             onSubmit={async (values) => {
               await sendJson(`/api/projects/${id}`, "PATCH", values)
@@ -203,8 +219,14 @@ export function ProjectDetail({ id }: { id: string }) {
             onClose={() => setEditing(false)}
           />
         )}
-        <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
-          <span>{project.articles.length} makale</span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-muted-foreground">
+          {project.space && (
+            <Link href={`/spaces/${project.space.id}`} className="flex items-center gap-1 hover:underline">
+              <UsersRound className="h-3.5 w-3.5" />
+              {project.space.name}{project.visibility === "space" && " · yalnızca üyeler görür"}
+            </Link>
+          )}
+          <span>{project.articles.length} makale{project.hidden_count > 0 && ` (+${project.hidden_count} gizli makale)`}</span>
           <span>Oluşturan: {project.created_by_user?.name ?? project.created_by_user?.email}</span>
           <span>{formatDate(project.created_at)}</span>
         </div>
@@ -243,7 +265,7 @@ export function ProjectDetail({ id }: { id: string }) {
                 )}
                 <div className="flex items-center justify-end gap-1 pt-1">
                   {extraActions(article)}
-                  <Tooltip content="Drive'da aç">
+                  <Tooltip content={pdfLinkLabel(article.drive_web_link)}>
                     <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
                       <a href={article.drive_web_link} target="_blank" rel="noopener noreferrer">
                         <ExternalLink className="h-3.5 w-3.5" />
@@ -299,7 +321,7 @@ export function ProjectDetail({ id }: { id: string }) {
                       <div className="flex items-center justify-end gap-1">
                         {extraActions(article)}
                         <CopyBtn text={article.drive_web_link} />
-                        <Tooltip content="Drive'da aç">
+                        <Tooltip content={pdfLinkLabel(article.drive_web_link)}>
                           <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
                             <a href={article.drive_web_link} target="_blank" rel="noopener noreferrer">
                               <ExternalLink className="h-3.5 w-3.5" />
@@ -325,11 +347,27 @@ export function ProjectDetail({ id }: { id: string }) {
 
       <ProjectPatents projectId={id} patents={project.patents} canEdit={canEdit} />
 
+      {project.similar.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-semibold">Benzer projeler</h2>
+          <ul className="rounded-md border divide-y">
+            {project.similar.map((other) => (
+              <li key={other.id}>
+                <Link href={`/projects/${other.id}`} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm hover:bg-accent">
+                  <span className="min-w-0 truncate font-medium">{other.name}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{other.shared} ortak makale</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <ProjectChat projectId={id} />
 
       {attaching && (
         <AttachDialog
-          kind="articles" projectId={id} attachedIds={new Set(project.articles.map((a) => a.id))}
+          kind="articles" owner={{ type: "projects", id }} attachedIds={new Set(project.articles.map((a) => a.id))}
           onClose={() => setAttaching(false)}
         />
       )}

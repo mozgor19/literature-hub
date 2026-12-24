@@ -1,6 +1,6 @@
 import { NextResponse, after } from "next/server"
-import { supabase } from "@/lib/supabase"
-import { ApiError, jsonBody, must, route, text } from "@/lib/api"
+import { visibleNames } from "@/lib/access"
+import { ApiError, jsonBody, route, text } from "@/lib/api"
 import { askText, userAiClient } from "@/lib/ai"
 import { saveAnswer } from "@/lib/ai-history"
 import { parseTagList } from "@/lib/tag-list"
@@ -48,11 +48,10 @@ export const POST = route(async ({ request, userId }) => {
   const [title, abstract] = [text(body.title, 500), text(body.abstract, 10_000)]
   if (!title) throw new ApiError(400, "Önce makale başlığını girin")
 
-  const [keywords, tagsResult] = await Promise.all([
+  const [keywords, existing] = await Promise.all([
     indexedKeywords(text(body.source_url)),
-    supabase.from("tags").select("id, name").order("name").limit(500),
+    visibleNames("tags", userId, { limit: 500 }),
   ])
-  const existing = must(tagsResult)
   const suggested = await askForTags(userId, { title, abstract }, existing.map((t) => t.name)).catch((err) => {
     if (keywords.length === 0) throw err // nothing else to offer
     return []

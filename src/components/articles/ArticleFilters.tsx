@@ -11,6 +11,7 @@ import { FieldTreeFilter } from "@/components/fields/FieldTreeFilter"
 import type { FieldWithChildren } from "@/types/database"
 import { fetchJson } from "@/lib/fetch-json"
 import { articlesQuery } from "@/lib/article-query"
+import { useSpaces } from "@/components/sharing/useMembers"
 import { PeopleFilter } from "./PeopleFilter"
 import { TagFilter } from "./TagFilter"
 import { clearFilters, setFilters, toggleId, useArticleFilters } from "./useArticleFilters"
@@ -22,6 +23,34 @@ const READ_STATUSES = [
   { value: "read", label: "Okundu" },
 ]
 
+const VISIBILITIES = [
+  { value: "", label: "Tümü" },
+  { value: "public", label: "Herkese açık" },
+  { value: "restricted", label: "Gizli" },
+]
+
+function ChoiceBadges({ label, options, value, onChange }: {
+  label: string; options: Array<{ value: string; label: string }>; value: string; onChange: (value: string) => void
+}) {
+  return (
+    <div className="space-y-2">
+      <Label>{label}</Label>
+      <div className="flex flex-wrap gap-1.5">
+        {options.map((option) => (
+          <button key={option.value} type="button" aria-pressed={value === option.value} onClick={() => onChange(option.value)}>
+            <Badge
+              variant={value === option.value ? "default" : "outline"}
+              className="cursor-pointer text-xs hover:opacity-80 transition-opacity"
+            >
+              {option.label}
+            </Badge>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function ArticleFilters() {
   const queryClient = useQueryClient()
   const f = useArticleFilters()
@@ -30,7 +59,10 @@ export function ArticleFilters() {
     queryFn: () => fetchJson("/api/fields"),
   })
 
-  const hasFilters = f.q || f.fieldId || f.tags || f.authors || f.orgs || f.yearMin || f.yearMax || f.readStatus
+  const { data: spaces } = useSpaces() // undefined before migration 019
+  const mySpaces = (spaces ?? []).filter((s) => s.role)
+
+  const hasFilters = f.visibility || f.space || f.q || f.fieldId || f.tags || f.authors || f.orgs || f.yearMin || f.yearMax || f.readStatus
 
   return (
     <aside className="w-full md:w-64 md:shrink-0 space-y-4">
@@ -129,26 +161,29 @@ export function ArticleFilters() {
       <Separator />
 
       {/* Read status filter */}
-      <div className="space-y-2">
-        <Label>Okuma Durumu</Label>
-        <div className="flex flex-wrap gap-1.5">
-          {READ_STATUSES.map(({ value, label }) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={f.readStatus === value}
-              onClick={() => setFilters({ read_status: value })}
-            >
-              <Badge
-                variant={f.readStatus === value ? "default" : "outline"}
-                className="cursor-pointer text-xs hover:opacity-80 transition-opacity"
-              >
-                {label}
-              </Badge>
-            </button>
-          ))}
-        </div>
-      </div>
+      <ChoiceBadges
+        label="Okuma Durumu" options={READ_STATUSES} value={f.readStatus}
+        onChange={(read_status) => setFilters({ read_status })}
+      />
+
+      {spaces && (
+        <>
+          <Separator />
+          <ChoiceBadges
+            label="Görünürlük" options={VISIBILITIES} value={f.visibility}
+            onChange={(visibility) => setFilters({ visibility })}
+          />
+        </>
+      )}
+      {mySpaces.length > 0 && (
+        <>
+          <Separator />
+          <ChoiceBadges
+            label="Grup" value={f.space} onChange={(space) => setFilters({ space })}
+            options={[{ value: "", label: "Tümü" }, ...mySpaces.map((s) => ({ value: s.id, label: s.name }))]}
+          />
+        </>
+      )}
 
       {/* Clear filters */}
       {hasFilters && (

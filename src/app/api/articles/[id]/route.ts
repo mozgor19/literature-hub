@@ -4,6 +4,8 @@ import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
 import { createUserScopedClient } from "@/lib/supabase-user"
 import { deleteFileFromDrive } from "@/lib/drive"
+import { visibleArticles } from "@/lib/access"
+import { removePdf } from "@/lib/storage"
 import { upsertNames } from "@/lib/upsert-names"
 import { isAdmin } from "@/lib/permissions"
 import { revalidateFields } from "@/lib/cache"
@@ -18,8 +20,7 @@ export async function GET(
 
   const { id } = await params
 
-  const { data, error } = await supabase
-    .from("articles")
+  const { data, error } = await (await visibleArticles(session.user.id))
     .select(
       `*, field:fields!field_id(*), article_tags(tag_id, tags(id, name)), added_by_user:users!added_by(id, name, email)`
     )
@@ -42,7 +43,7 @@ export async function PATCH(
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
   const { id } = await params
-  const { data: article } = await supabase.from("articles").select("id, added_by, source_url").eq("id", id).single()
+  const { data: article } = await (await visibleArticles(session.user.id)).select("id, added_by, source_url").eq("id", id).maybeSingle()
   if (!article) return NextResponse.json({ error: "Makale bulunamadı" }, { status: 404 })
 
   const canEdit = isAdmin(session.user.email) || article.added_by === session.user.id
@@ -153,7 +154,7 @@ export async function DELETE(
 
   // ── 1. Load article + its current tag IDs (needed for orphan cleanup) ───────
   const [articleResult, tagLinksResult] = await Promise.all([
-    supabase.from("articles").select("id, title, drive_file_id, added_by, field_id, source_url").eq("id", id).single(),
+    visibleArticles(session.user.id).then((articles) => articles.select("*").eq("id", id).maybeSingle()),
     supabase.from("article_tags").select("tag_id").eq("article_id", id),
   ])
 
@@ -170,12 +171,11 @@ export async function DELETE(
   }
 
   // ── 3. Delete PDF from Drive ───────────────────────────────────────────────
-  // Central credential only — no user token fallback.
-  // 404 (not found / no access) is handled gracefully in deleteFileFromDrive.
+  // A file that is already gone is not an error, see lib/storage.ts.
   let driveDeleted = true
   if (article.drive_file_id) {
     try {
-      await deleteFileFromDrive(article.drive_file_id)
+      await removePdf(article)
     } catch (err) {
       console.error("Drive file deletion failed:", err)
       driveDeleted = false
@@ -220,8 +220,11 @@ export async function DELETE(
   await supabase.from("activity_log").insert({
     action_type: "article_delete",
     actor_id: session.user.id,
-    article_id: id,
-    old_value: { title: article.title, field_id: article.field_id, source_url: article.source_url },
+    article_id: null, // the row is gone; its id would break the foreign key and lose this entry
+    old_value: {
+      article_id: id, title: article.title, field_id: article.field_id, source_url: article.source_url,
+      ...(article.visibility === "restricted" && { restricted: true }),
+    },
     new_value: {},
   })
 

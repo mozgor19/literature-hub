@@ -1,7 +1,7 @@
+import { randomUUID } from "node:crypto"
 import { NextResponse, after } from "next/server"
 import { auth } from "@/auth"
 import { supabase } from "@/lib/supabase"
-import { uploadFileToDrive, createDriveFolder, deleteFileFromDrive } from "@/lib/drive"
 import { enrichAuthors } from "@/lib/author-enrichment"
 import { bestLookup, type AuthorDetail } from "@/lib/metadata-lookup"
 import { getSubtreeFieldIds } from "@/lib/fields-cache"
@@ -10,13 +10,27 @@ import { storeMissingReferences } from "@/lib/stored-references"
 import { upsertNames } from "@/lib/upsert-names"
 import { safeExternalUrl } from "@/lib/url"
 import { ilikeAny } from "@/lib/postgrest"
+import { pick } from "@/lib/utils"
+import type { DBArticle, Visibility } from "@/types/database"
 import { newArticleRecipients } from "@/lib/subscriptions"
-
-/** Matches no row: PostgREST has no "always false" filter. */
-const NO_ID = "00000000-0000-0000-0000-000000000000"
+import { ApiError } from "@/lib/api"
+import { NO_ID, readStatuses, requireSharing, visibleArticles } from "@/lib/access"
+import { requireSpace } from "@/lib/spaces"
+import { notifyShared, parseSharing, saveAudience, type Sharing } from "@/lib/sharing"
+import { fieldPlace, privatePlace, removePdf, storePdf, type StoredAt } from "@/lib/storage"
 
 /** A list row as the database returns it, before flattening. */
-interface ArticleRow extends CitedArticle {
+/** What the list needs of an article; the abstract and the file's place in Drive stay on the server. */
+const LIST_COLUMNS = [
+  "id", "title", "authors", "year", "source_url", "notes", "git_repo_url", "drive_web_link", "drive_folder_path",
+  "field", "field_id", "added_at", "added_by", "added_by_user", "visibility",
+  "citation_count", "citation_count_source", "citation_count_updated_at",
+] as const
+
+interface ArticleRow extends CitedArticle, Omit<DBArticle, keyof CitedArticle> {
+  visibility?: Visibility
+  field: { id: string; name: string; parent_id: string | null } | null
+  added_by_user: { id: string; name: string | null; email: string } | null
   article_tags: Array<{ tags: { id: string; name: string } | null }>
   article_authors: Array<{ position: number; author: { id: string; name: string; profile_url: string | null } | null }>
   article_organizations: Array<{ org: { id: string; name: string } | null }>
@@ -37,11 +51,11 @@ function extractDoi(input: string | null): string | null {
 }
 
 /** Remove the PDF uploaded in this same request when its record can't be saved. */
-async function removeUploadedFile(fileId: string): Promise<void> {
+async function removeUploadedFile(file: StoredAt): Promise<void> {
   try {
-    await deleteFileFromDrive(fileId)
+    await removePdf(file)
   } catch (err) {
-    console.error(`Uploaded file cleanup failed (Drive ID: ${fileId}):`, err)
+    console.error(`Uploaded file cleanup failed (Drive ID: ${file.drive_file_id}):`, err)
   }
 }
 
@@ -98,11 +112,16 @@ export async function GET(request: Request) {
   try {
     // Every round trip to the database costs, so all lookups the main query
     // depends on run together, and the main query embeds everything a row shows.
-    const readStatusPromise = supabase
-      .from("article_read_status").select("article_id, status").eq("user_id", userId)
-      .then(({ data }) => data ?? [])
-    const totalPromise = supabase
-      .from("articles").select("id", { count: "exact", head: true })
+    const visible = await visibleArticles(userId)
+    const spaceId = searchParams.get("space")
+    const visibility = searchParams.get("visibility")
+    if (spaceId || visibility) {
+      await requireSharing()
+      if (spaceId) await requireSpace(spaceId, userId)
+    }
+    const readStatusPromise = readStatuses(userId)
+    const totalPromise = visible
+      .select("id", { count: "exact", head: true })
       .then(({ count }) => count ?? 0)
     const [tagged, authored, affiliated, fieldIds, filterStatuses] = await Promise.all([
       linkedToAll("article_tags", "tag_id", list("tags")),
@@ -115,27 +134,25 @@ export async function GET(request: Request) {
       readStatusFilter ? readStatusPromise : [],
     ])
 
-    let query = supabase
-      .from("articles")
-      .select(
-        `id, title, authors, year, source_url, notes, git_repo_url, drive_web_link, drive_folder_path, field_id, added_at, added_by,
-        citation_count, citation_count_source, citation_count_updated_at,
-        field:fields!field_id(id, name, parent_id),
-        article_tags(tag_id, tags(id, name)),
-        added_by_user:users!added_by(id, name, email),
-        article_authors(position, author:authors!author_id(id, name, profile_url)),
-        article_organizations(org:organizations!org_id(id, name)),
-        article_read_status(status),
-        project_articles(count),
-        comments(count)`,
-        { count: "exact" }
-      )
+    const columns: string = `
+      *, ${spaceId ? "space_articles!inner(space_id)," : ""}
+      field:fields!field_id(id, name, parent_id),
+      article_tags(tag_id, tags(id, name)),
+      added_by_user:users!added_by(id, name, email),
+      article_authors(position, author:authors!author_id(id, name, profile_url)),
+      article_organizations(org:organizations!org_id(id, name)),
+      article_read_status(status),
+      project_articles(count),
+      comments(count)`
+    let query = visible.select(columns, { count: "exact" })
       .eq("article_read_status.user_id", userId)
       .eq("comments.is_deleted", false)
       .order(sortCol, { ascending: sortAsc, nullsFirst: nullsFirst ?? undefined })
       .order("id") // tie-breaker: keeps paging stable when sort values are equal
       .range(offset, offset + limit - 1)
 
+    if (spaceId) query = query.eq("space_articles.space_id", spaceId)
+    if (visibility === "public" || visibility === "restricted") query = query.eq("visibility", visibility)
     if (fieldIds) query = query.in("field_id", fieldIds)
     for (const ids of [tagged, authored, affiliated]) {
       if (ids) query = query.in("id", ids.length > 0 ? ids : [NO_ID])
@@ -159,10 +176,11 @@ export async function GET(request: Request) {
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
     const articles = ((data ?? []) as unknown as ArticleRow[]).map((row) => {
-      const { article_authors, article_organizations, article_read_status, project_articles, comments, ...article } = row
+      const { article_authors, article_organizations, article_read_status, project_articles, comments } = row
       return {
-        ...article,
-        tags: article.article_tags.map((at) => at.tags).filter(Boolean),
+        ...pick(row, LIST_COLUMNS),
+        article_tags: row.article_tags,
+        tags: row.article_tags.map((at) => at.tags).filter(Boolean),
         project_count: project_articles[0]?.count ?? 0,
         comment_count: comments[0]?.count ?? 0,
         normalized_authors: article_authors
@@ -186,6 +204,7 @@ export async function GET(request: Request) {
       read_status_counts: { unread: Math.max(0, articleCount - reading - read), reading, read },
     })
   } catch (err) {
+    if (err instanceof ApiError) return NextResponse.json({ error: err.message }, { status: err.status })
     console.error("Article list failed:", err)
     return NextResponse.json({ error: "Makaleler yüklenemedi" }, { status: 500 })
   }
@@ -225,70 +244,27 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "PDF dosyası zorunludur" }, { status: 400 })
   }
 
-  // Fetch field + its parent in ONE query (eliminates the duplicate parent query)
-  type FieldRow = {
-    id: string
-    name: string
-    parent_id: string | null
-    drive_folder_id: string | null
-    parent_field: { id: string; name: string; drive_folder_id: string | null } | null
-  }
-  const { data: field } = await supabase
-    .from("fields")
-    .select(
-      `id, name, parent_id, drive_folder_id,
-      parent_field:fields!parent_id(id, name, drive_folder_id)`
-    )
-    .eq("id", field_id)
-    .single() as { data: FieldRow | null }
-
-  if (!field) return NextResponse.json({ error: "Alan bulunamadı" }, { status: 404 })
-
-  const parentField = field.parent_field
-  const parentName = parentField?.name ?? null
-  const driveFolderPath = parentName ? `${parentName} / ${field.name}` : field.name
-
-  // Ensure field has a Drive folder; create it (and parent folder) if missing
-  let driveFolderId = field.drive_folder_id
-  if (!driveFolderId) {
-    let driveParentId = process.env.DRIVE_ROOT_FOLDER_ID!
-
-    if (field.parent_id && parentField) {
-      if (!parentField.drive_folder_id) {
-        const newParentId = await createDriveFolder(parentName ?? field.name, process.env.DRIVE_ROOT_FOLDER_ID!)
-        await supabase.from("fields").update({ drive_folder_id: newParentId }).eq("id", field.parent_id)
-        driveParentId = newParentId
-      } else {
-        driveParentId = parentField.drive_folder_id
-      }
-    }
-
-    try {
-      driveFolderId = await createDriveFolder(field.name, driveParentId)
-      await supabase.from("fields").update({ drive_folder_id: driveFolderId }).eq("id", field_id)
-    } catch (err) {
-      console.error("Drive folder creation failed:", err)
-      return NextResponse.json({ error: "Drive klasörü oluşturulamadı" }, { status: 500 })
-    }
-  }
-
-  // Upload PDF to Drive
-  let driveFileId: string
-  let driveWebLink: string
+  // Who may see it decides where the file goes, so this comes before the upload.
+  const id = randomUUID()
+  let sharing: Sharing
+  let stored: StoredAt
+  let driveFolderPath: string
   try {
-    const buffer = Buffer.from(await file.arrayBuffer())
-    const result = await uploadFileToDrive(
-      file.name || `${title}.pdf`,
-      file.type || "application/pdf",
-      buffer,
-      driveFolderId
-    )
-    driveFileId = result.fileId
-    driveWebLink = result.webViewLink
+    sharing = await parseSharing({
+      visibility: formData.get("visibility") ?? undefined,
+      user_ids: JSON.parse((formData.get("share_user_ids") as string) || "[]"),
+      space_ids: JSON.parse((formData.get("space_ids") as string) || "[]"),
+    }, session.user.id)
+    const field = await fieldPlace(field_id)
+    driveFolderPath = field.path
+    const place = sharing.visibility === "public" ? field : await privatePlace(session.user.id, sharing.spaceIds)
+    stored = await storePdf(id, file.name || `${title}.pdf`, Buffer.from(await file.arrayBuffer()), place)
   } catch (err) {
+    if (err instanceof ApiError) return NextResponse.json({ error: err.message }, { status: err.status })
     console.error("Drive upload failed:", err)
     return NextResponse.json({ error: "Drive dosyası yüklenemedi" }, { status: 500 })
   }
+  const isPublic = sharing.visibility === "public"
 
   // Upsert new tags
   let allTagIds = [...tagIds]
@@ -297,7 +273,7 @@ export async function POST(request: Request) {
       const created = await upsertNames("tags", newTagNames, (n) => n.toLowerCase())
       allTagIds = [...new Set([...allTagIds, ...created])]
     } catch (err) {
-      await removeUploadedFile(driveFileId)
+      await removeUploadedFile(stored)
       return NextResponse.json({ error: `Etiketler oluşturulamadı: ${String(err)}` }, { status: 500 })
     }
   }
@@ -309,7 +285,7 @@ export async function POST(request: Request) {
       // Preserve the order submitted by the client: existing first, then new
       allAuthorIds = [...new Set([...allAuthorIds, ...await upsertNames("authors", newAuthorNames)])]
     } catch (err) {
-      await removeUploadedFile(driveFileId)
+      await removeUploadedFile(stored)
       return NextResponse.json({ error: `Yazarlar kaydedilemedi: ${String(err)}` }, { status: 500 })
     }
   }
@@ -326,6 +302,7 @@ export async function POST(request: Request) {
   const { data: article, error: articleErr } = await supabase
     .from("articles")
     .insert({
+      id,
       title: title.trim(),
       authors: authorsText,
       year,
@@ -334,8 +311,10 @@ export async function POST(request: Request) {
       notes: notes || null,
       git_repo_url,
       field_id,
-      drive_file_id: driveFileId,
-      drive_web_link: driveWebLink,
+      drive_file_id: stored.drive_file_id,
+      drive_web_link: stored.drive_web_link,
+      // Only sent when they differ from the defaults, so adding also works before migration 019.
+      ...(!isPublic && { visibility: sharing.visibility, storage: stored.storage, drive_user_id: stored.drive_user_id }),
       drive_folder_path: driveFolderPath,
       added_by: session.user.id,
     })
@@ -343,8 +322,19 @@ export async function POST(request: Request) {
     .single()
 
   if (articleErr) {
-    await removeUploadedFile(driveFileId)
+    await removeUploadedFile(stored)
     return NextResponse.json({ error: `Makale kaydedilemedi: ${articleErr.message}` }, { status: 500 })
+  }
+
+  if (!isPublic || sharing.spaceIds.length > 0) {
+    try {
+      await saveAudience(id, sharing, session.user.id)
+    } catch (err) {
+      console.error("Saving the audience failed:", err)
+      await supabase.from("articles").delete().eq("id", id)
+      await removeUploadedFile(stored)
+      return NextResponse.json({ error: "Paylaşım kaydedilemedi, makale eklenmedi. Lütfen yeniden deneyin" }, { status: 500 })
+    }
   }
 
   // Link authors to article (position = index in allAuthorIds)
@@ -389,7 +379,7 @@ export async function POST(request: Request) {
     actor_id: session.user.id,
     article_id: article.id,
     old_value: {},
-    new_value: { title: article.title, field_id: article.field_id },
+    new_value: { title: article.title, field_id: article.field_id, ...(!isPublic && { restricted: true }) },
   })
 
   // Enrich authors with ORCID/external IDs from lookup metadata (best-effort)
@@ -418,12 +408,15 @@ export async function POST(request: Request) {
   // Notify the other users after the response is sent (best-effort)
   after(async () => {
     try {
+      // The people chosen by name are told so, whatever they subscribed to.
+      await notifyShared(id, session.user.id, sharing.userIds)
       const recipients = await newArticleRecipients({
+        articleId: id,
         actorId: session.user.id,
         fieldId: field_id,
         tagIds: allTagIds,
         authorIds: allAuthorIds,
-      })
+      }).then((ids) => ids.filter((userId) => !sharing.userIds.includes(userId)))
       if (recipients.length > 0) {
         await supabase.from("notifications").insert(
           recipients.map((userId) => ({

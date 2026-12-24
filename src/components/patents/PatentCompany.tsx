@@ -18,7 +18,7 @@ import { errorMessage, fetchJson, sendJson } from "@/lib/fetch-json"
 import { cn, formatDate } from "@/lib/utils"
 import type { PatentCompanyRow, PatentRow, PatentSubdomainRow } from "@/types/database"
 import { CompanyLogo } from "./PatentCompanies"
-import { EmptyState, PatentShell } from "./PatentShell"
+import { EmptyState, PageShell } from "@/components/ui/page-shell"
 
 interface CompanyDetail {
   company: Pick<PatentCompanyRow, "id" | "name" | "slug" | "logo_url" | "summary" | "roadmap_content" | "created_by">
@@ -182,7 +182,7 @@ export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string;
   }
 
   return (
-    <PatentShell
+    <PageShell
       title={company?.name ?? "Şirket"} subtitle={company?.summary}
       back={{ href: `/patents/${domainSlug}`, label: domain?.name ?? "Şirketler" }}
       isLoading={isLoading} error={error}
@@ -380,6 +380,6 @@ export function PatentCompany({ domainSlug, companySlug }: { domainSlug: string;
       {dialog && (
         <FormDialog {...dialogProps(dialog)} onClose={() => setDialog(null)} onSubmit={(values, file) => save(dialog, values, file)} />
       )}
-    </PatentShell>
+    </PageShell>
   )
 }

@@ -1,5 +1,6 @@
 import { supabase } from "@/lib/supabase"
-import { moveDriveFile, deleteFileFromDrive } from "@/lib/drive"
+import { driveRoot, moveDriveFile, deleteFileFromDrive } from "@/lib/drive"
+import { isInFieldFolder } from "@/lib/storage"
 
 type FlatField = { id: string; name: string; parent_id: string | null; drive_folder_id: string | null }
 
@@ -139,12 +140,12 @@ export async function executeMoveUpDelete(
 
   if (!parentField) return { error: "Üst alan bulunamadı", partial: false, details: "" }
 
-  const targetDriveFolderId = parentField.drive_folder_id ?? process.env.DRIVE_ROOT_FOLDER_ID!
+  const targetDriveFolderId = parentField.drive_folder_id ?? await driveRoot()
   const sourceDriveFolderId = field.drive_folder_id
 
   const { data: directArticles, error: articlesError } = await supabase
     .from("articles")
-    .select("id, drive_file_id")
+    .select("*")
     .eq("field_id", fieldId)
 
   const { data: directChildren, error: childrenError } = await supabase
@@ -163,7 +164,8 @@ export async function executeMoveUpDelete(
 
   // Move article PDF files
   for (const article of directArticles ?? []) {
-    if (!article.drive_file_id || !sourceDriveFolderId) continue
+    // A private article has its file elsewhere; only its field changes.
+    if (!article.drive_file_id || !sourceDriveFolderId || !isInFieldFolder(article)) continue
     try {
       await moveDriveFile(article.drive_file_id, targetDriveFolderId, sourceDriveFolderId)
       movedArticleFiles.push(article.drive_file_id)

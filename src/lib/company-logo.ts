@@ -15,11 +15,19 @@ const ENDED = "P582"
 /** Headquarters, industry, legal form, stock exchange: only organisations have these. */
 const ORGANISATION = ["P159", "P452", "P1454", "P414"]
 
-async function wikidata<T>(params: Record<string, string>): Promise<T> {
+const MAX_WAIT_S = 5
+
+async function wikidata<T>(params: Record<string, string>, retry = true): Promise<T> {
   const res = await fetch(`${API}?${new URLSearchParams({ ...params, format: "json" })}`, {
     headers: { Accept: "application/json", "User-Agent": "LiteratureHub/1.0" },
     signal: AbortSignal.timeout(5000),
   })
+  // A few quick lookups are already "too many"; it then asks for a pause of some seconds.
+  const wait = Number(res.headers.get("retry-after"))
+  if (res.status === 429 && retry && wait > 0 && wait <= MAX_WAIT_S) {
+    await new Promise((resolve) => setTimeout(resolve, wait * 1000))
+    return wikidata(params, false)
+  }
   if (!res.ok) throw new Error(`Wikidata answered ${res.status}`)
   return await res.json() as T
 }

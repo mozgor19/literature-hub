@@ -13,8 +13,8 @@ interface Props {
   children: React.ReactNode
 }
 
-/** Header plus loading and error states shared by the patent pages. */
-export function PatentShell({ title, subtitle, back, action, isLoading, error, children }: Props) {
+/** Header plus loading and error states shared by the pages that show one thing or a list of things. */
+export function PageShell({ title, subtitle, back, action, isLoading, error, children }: Props) {
   return (
     <div className="space-y-6">
       <div>

@@ -3,7 +3,7 @@ import { supabase } from "@/lib/supabase"
 import { ApiError, jsonBody, must, route } from "@/lib/api"
 import { revalidateFields } from "@/lib/cache"
 import { collectSubtreeFieldIds, refreshArticlePaths } from "@/lib/fieldActions"
-import { createDriveFolder, moveToDriveFolder } from "@/lib/drive"
+import { driveRoot, createDriveFolder, moveToDriveFolder } from "@/lib/drive"
 
 // PATCH { parent_id: string | null } — move a field (with everything below it)
 // under another field, or to the top level. Same permission model as rename.
@@ -35,7 +35,7 @@ export const PATCH = route<{ id: string }>(async ({ request, params: { id }, use
 
   let undoDrive: (() => Promise<void>) | null = null
   if (field.drive_folder_id) {
-    const root = process.env.DRIVE_ROOT_FOLDER_ID!
+    const root = await driveRoot()
     let targetFolder = parent ? parent.drive_folder_id : root
     if (parent && !targetFolder) {
       // Seeded or legacy field without a folder: create it where it belongs.

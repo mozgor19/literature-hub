@@ -2,8 +2,10 @@
 // (~700 ms / ~90 MB extra on each cold start).
 import { auth as googleAuth, drive as createDriveClient, type drive_v3 } from "googleapis/build/src/apis/drive/index.js"
 import { Readable } from "stream"
+import { ApiError } from "@/lib/api"
+import { centralAccount } from "@/lib/central-account"
 
-type DriveClient = drive_v3.Drive
+export type DriveClient = drive_v3.Drive
 
 // ─── Client factories ─────────────────────────────────────────────────────────
 
@@ -31,21 +33,18 @@ function buildServiceAccountClient(): DriveClient {
   return _serviceAccountClient
 }
 
-let _centralClient: DriveClient | null = null
+let _centralClient: { client: DriveClient; refreshToken: string } | null = null
 
-function buildCentralCredentialClient(): DriveClient {
-  if (_centralClient) return _centralClient
+function buildCentralCredentialClient(refreshToken: string): DriveClient {
+  if (_centralClient?.refreshToken !== refreshToken) _centralClient = { client: buildUserClient(refreshToken), refreshToken }
+  return _centralClient.client
+}
 
-  if (!process.env.CENTRAL_DRIVE_REFRESH_TOKEN) {
-    throw new Error("CENTRAL_DRIVE_REFRESH_TOKEN ortam değişkeni ayarlanmamış.")
-  }
-  const auth = new googleAuth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET
-  )
-  auth.setCredentials({ refresh_token: process.env.CENTRAL_DRIVE_REFRESH_TOKEN })
-  _centralClient = createDriveClient({ version: "v3", auth })
-  return _centralClient
+/** The Drive of a member who connected their own; see lib/storage.ts. */
+export function buildUserClient(refreshToken: string): DriveClient {
+  const auth = new googleAuth.OAuth2(process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET)
+  auth.setCredentials({ refresh_token: refreshToken })
+  return createDriveClient({ version: "v3", auth })
 }
 
 /**
@@ -54,6 +53,7 @@ function buildCentralCredentialClient(): DriveClient {
  * Uses ONLY:
  *   1. Service account (GOOGLE_SERVICE_ACCOUNT_JSON) — preferred
  *   2. Central refresh token (CENTRAL_DRIVE_REFRESH_TOKEN)
+ *   3. The account an admin connected on the setup page
  *
  * No user-OAuth fallback. Every file/folder created this way is owned by the
  * central account, so any subsequent rename/delete/move will succeed regardless
@@ -62,7 +62,7 @@ function buildCentralCredentialClient(): DriveClient {
  * Permission guard (who CAN trigger an action) is enforced in the route handler
  * BEFORE calling Drive; this function is only the executor.
  */
-function getWriteClient(): DriveClient {
+async function getWriteClient(): Promise<DriveClient> {
   if (process.env.GOOGLE_SERVICE_ACCOUNT_JSON) {
     try {
       return buildServiceAccountClient()
@@ -70,15 +70,18 @@ function getWriteClient(): DriveClient {
       console.error("Service account client build failed, trying central credential:", err)
     }
   }
+  const refreshToken = process.env.CENTRAL_DRIVE_REFRESH_TOKEN || (await centralAccount())?.refreshToken
+  if (!refreshToken) throw new ApiError(503, NOT_CONNECTED)
+  return buildCentralCredentialClient(refreshToken)
+}
 
-  if (process.env.CENTRAL_DRIVE_REFRESH_TOKEN) {
-    return buildCentralCredentialClient()
-  }
+const NOT_CONNECTED = "Ortak Drive henüz bağlanmamış. Yönetici, menüdeki Kurulum durumu sayfasından bağlayabilir."
 
-  throw new Error(
-    "Drive yazma işlemleri için merkezi kimlik yapılandırılmamış. " +
-    "CENTRAL_DRIVE_REFRESH_TOKEN veya GOOGLE_SERVICE_ACCOUNT_JSON ayarlayın."
-  )
+/** The folder that holds the shared library. */
+export async function driveRoot(): Promise<string> {
+  const folderId = process.env.DRIVE_ROOT_FOLDER_ID || (await centralAccount())?.folderId
+  if (!folderId) throw new ApiError(503, NOT_CONNECTED)
+  return folderId
 }
 
 // ─── Retry helper ─────────────────────────────────────────────────────────────
@@ -119,14 +122,16 @@ function isRetryable(err: unknown): boolean {
 }
 
 // ─── Public write helpers ─────────────────────────────────────────────────────
-// All write operations use the central credential only.
-// No accessToken / user-OAuth fallback — ownership stays with the central account.
+// Everything in the shared library uses the central credential, whoever acts, so
+// ownership stays with the central account. The optional last argument is only for
+// private files kept in the Drive a member connected.
 
 export async function createDriveFolder(
   name: string,
-  parentId: string
+  parentId: string,
+  client?: DriveClient
 ): Promise<string> {
-  const drive = getWriteClient()
+  const drive = client ?? await getWriteClient()
   const res = await withRetry(() =>
     drive.files.create({
       requestBody: { name, mimeType: "application/vnd.google-apps.folder", parents: [parentId] },
@@ -141,9 +146,10 @@ export async function uploadFileToDrive(
   fileName: string,
   mimeType: string,
   buffer: Buffer,
-  folderId: string
+  folderId: string,
+  client?: DriveClient
 ): Promise<{ fileId: string; webViewLink: string }> {
-  const drive = getWriteClient()
+  const drive = client ?? await getWriteClient()
   const res = await withRetry(() =>
     drive.files.create({
       requestBody: { name: fileName, parents: [folderId] },
@@ -158,13 +164,44 @@ export async function uploadFileToDrive(
   return { fileId: res.data.id, webViewLink: res.data.webViewLink }
 }
 
-/** The content of a file, read with the central account. */
-export async function downloadDriveFile(fileId: string): Promise<Buffer> {
-  const drive = getWriteClient()
+export async function downloadDriveFile(fileId: string, client?: DriveClient): Promise<Buffer> {
+  const drive = client ?? await getWriteClient()
   const res = await withRetry(() =>
     drive.files.get({ fileId, alt: "media" }, { responseType: "arraybuffer", timeout: 30_000 })
   )
   return Buffer.from(res.data as unknown as ArrayBuffer)
+}
+
+/** The content of a file as a stream, for passing it on without holding it in memory. */
+export async function openDriveFile(
+  fileId: string, client?: DriveClient
+): Promise<{ stream: Readable; size: string | null }> {
+  const drive = client ?? await getWriteClient()
+  const res = await withRetry(() => drive.files.get({ fileId, alt: "media" }, { responseType: "stream" }))
+  const headers = res.headers as unknown as Headers | Record<string, string>
+  const size = headers instanceof Headers ? headers.get("content-length") : headers["content-length"]
+  return { stream: res.data as unknown as Readable, size: size ?? null }
+}
+
+/** Name and state of a file, or null when it does not exist or is not accessible. */
+export async function driveFileInfo(
+  fileId: string, client?: DriveClient
+): Promise<{ name: string; webViewLink: string | null; trashed: boolean } | null> {
+  const drive = client ?? await getWriteClient()
+  try {
+    const { data } = await withRetry(() => drive.files.get({ fileId, fields: "name,webViewLink,trashed" }))
+    return { name: data.name ?? "", webViewLink: data.webViewLink ?? null, trashed: data.trashed ?? false }
+  } catch (err) {
+    const { status, code } = err as { status?: number; code?: number }
+    if ((status ?? code) === 404) return null
+    throw err
+  }
+}
+
+/** Move a file to the trash, where its owner can still get it back for 30 days. */
+export async function trashDriveFile(fileId: string, drive: DriveClient): Promise<void> {
+  if (!await driveFileInfo(fileId, drive)) return
+  await withRetry(() => drive.files.update({ fileId, requestBody: { trashed: true } }))
 }
 
 /**
@@ -173,7 +210,7 @@ export async function downloadDriveFile(fileId: string): Promise<Buffer> {
  * account) — logs a warning but does NOT throw.
  */
 export async function deleteFileFromDrive(fileId: string): Promise<void> {
-  const drive = getWriteClient()
+  const drive = await getWriteClient()
   try {
     await withRetry(() => drive.files.delete({ fileId }))
   } catch (err) {
@@ -196,7 +233,7 @@ export async function moveDriveFile(
   toParentId: string,
   fromParentId: string
 ): Promise<void> {
-  const drive = getWriteClient()
+  const drive = await getWriteClient()
   const res = await withRetry(() =>
     drive.files.update({
       fileId,
@@ -221,7 +258,7 @@ export async function moveToDriveFolder(
   fileId: string,
   toParentId: string
 ): Promise<() => Promise<void>> {
-  const drive = getWriteClient()
+  const drive = await getWriteClient()
   const current = await withRetry(() => drive.files.get({ fileId, fields: "parents" }))
   const from = (current.data.parents ?? []).filter((p) => p !== toParentId)
   if (from.length === 0 && current.data.parents?.includes(toParentId)) return async () => {}
@@ -244,7 +281,7 @@ export async function copyDriveFile(
   fileId: string,
   destinationParentId: string
 ): Promise<{ fileId: string; webViewLink: string }> {
-  const drive = getWriteClient()
+  const drive = await getWriteClient()
   const res = await withRetry(() =>
     drive.files.copy({
       fileId,
@@ -262,7 +299,7 @@ export async function renameDriveFile(
   fileId: string,
   newName: string
 ): Promise<void> {
-  const drive = getWriteClient()
+  const drive = await getWriteClient()
   await withRetry(() =>
     drive.files.update({ fileId, requestBody: { name: newName } })
   )
@@ -271,7 +308,7 @@ export async function renameDriveFile(
 export async function listDriveFolders(
   parentId: string
 ): Promise<Array<{ id: string; name: string }>> {
-  const drive = getWriteClient()
+  const drive = await getWriteClient()
   const res = await withRetry(() =>
     drive.files.list({
       q: `'${parentId}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
